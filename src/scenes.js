@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { createCastMember, walkPose, wavePose } from './chibiSticker.js';
+import { createCastMember, walkPose, wavePose } from './chibiFull3d.js';
 import {
   applyCameraRig,
   WORLD_LIGHTING_PRESETS,
   createEmberField,
-  createStickerCrowd,
 } from './directorKit.js';
 import {
   createPaintedMaterial,
@@ -570,16 +569,22 @@ export function buildStoryWorlds(scene) {
   const emberField = createEmberField({ count: 110, spreadX: 10, spreadY: 7.0, spreadZ: 10, color: '#FFC05A' });
   mahsyarWorld.add(emberField);
 
-  // Near tier: 16 detailed Chibi stickers; Far tier: 42 lightweight painted silhouettes (5x faster init!)
-  const crowdNear = createStickerCrowd(16, {
-    uniformCostume: 'kokoPutih',
-    facing: 'front',
-    expression: 'worried',
-    rows: 2,
-    spacingX: 1.45,
-    spacingZ: 1.55,
-  });
-  crowdNear.position.set(0, 0, -3.8);
+  // Near tier: 12 Full 3D Chibi figurines; Far tier: 42 lightweight painted 3D silhouettes
+  const crowdNear = new THREE.Group();
+  const crowdRoles = ['suami', 'istri', 'ayah', 'ibu', 'teman1', 'teman2'];
+  for (let i = 0; i < 12; i++) {
+    const row = Math.floor(i / 6);
+    const col = i % 6;
+    const role = crowdRoles[i % crowdRoles.length];
+    const m = createCastMember(role, 'kokoPutih');
+    m.group.position.set(
+      (col - 2.5) * 1.55 + Math.sin(i * 4.3) * 0.28,
+      0,
+      -3.8 - row * 1.7 + Math.cos(i * 2.9) * 0.25
+    );
+    m.setPose({ expression: 'worried', slouch: 0.25 });
+    crowdNear.add(m.group);
+  }
 
   const crowdFar = new THREE.Group();
   const robeMat = createPaintedMaterial('fabric', { color: '#EAE5DA' });
@@ -714,10 +719,40 @@ export function buildStoryWorlds(scene) {
       clouds.userData.update(t);
     }
 
-    const cardOpts = { parallax: 0.04 };
-    const pendingViews = [];
-    const faceChar = (member, pose, opts = cardOpts) => {
-      pendingViews.push({ member, pose, opts });
+    const cardOpts = {};
+    // Full 3D articulated pose mapper (maps high-level armAction & expressions to 3D joints)
+    const faceChar = (member, pose = {}) => {
+      const exprAlias = {
+        crying: 'worried',
+        sad: 'worried',
+        smirk: 'determined',
+      };
+      const out = {
+        ...pose,
+        expression: exprAlias[pose.expression] || pose.expression || 'warmSmile',
+      };
+      if (pose.armAction === 'pullObject') {
+        out.armL = [-0.26, -0.06];
+        out.armR = [0.26, -0.06];
+      } else if (pose.armAction === 'thinkingChin') {
+        out.armL = [-0.45, 0.45];
+        out.armR = [0.16, -0.18];
+        out.headTilt = pose.headTilt ?? 0.14;
+      } else if (pose.armAction === 'prayHands') {
+        out.armL = [-0.16, 0.08];
+        out.armR = [0.16, 0.08];
+        out.lookY = pose.lookY ?? 0.28;
+      } else if (pose.armAction === 'stressHead') {
+        out.armL = [-0.24, -0.38];
+        out.armR = [0.24, -0.38];
+      } else if (pose.armAction === 'holdForward') {
+        out.armL = pose.armL || [-0.45, 0.45];
+        out.armR = [0.32, 0.04];
+      } else if (pose.armAction === 'holdHeart') {
+        out.armL = [-0.45, 0.45];
+        out.armR = [0.15, 0.06];
+      }
+      member.setPose(out);
     };
 
     // -----------------------------------------------------------------------
@@ -1241,9 +1276,6 @@ export function buildStoryWorlds(scene) {
     }
     camera.updateMatrixWorld(true);
     scene.updateMatrixWorld(true);
-    for (const { member, pose, opts } of pendingViews) {
-      member.updateViewFromCamera(camera, pose, opts);
-    }
   }
 
   return { update };
