@@ -97,14 +97,14 @@ jobs:
       - name: Ensure Remotion headless browser
         run: npx remotion browser ensure
 
-      - name: Render frame slice with Remotion (WebGL SwiftShader)
+      - name: Render frame slice with Remotion (WebGL ANGLE)
         run: |
           mkdir -p out
           npx remotion render src/remotion/index.jsx MainShort \
             "out/chunk-${{ matrix.chunk.idx }}.mp4" \
             --frames="${{ matrix.chunk.start }}-${{ matrix.chunk.end }}" \
-            --gl=swiftshader \
-            --concurrency=1 \
+            --gl=angle \
+            --concurrency=2 \
             --muted
 
       - name: Upload rendered chunk
