@@ -132,7 +132,11 @@ jobs:
       - name: Concatenate video chunks and mux public/voiceover.mp3
         run: |
           mkdir -p out
-          ls -1 chunks/chunk-*.mp4 | sort | awk '{print "file \x27" $0 "\x27"}' > concat.txt
+          ls -lh chunks/
+          rm -f concat.txt
+          for f in $(ls -1 chunks/chunk-*.mp4 | sort); do
+            printf "file '%s'\n" "$PWD/$f" >> concat.txt
+          done
           cat concat.txt
           ffmpeg -y \
             -f concat -safe 0 -i concat.txt \
