@@ -19,50 +19,95 @@ const smoothstep = (e0, e1, x) => {
   const t = clamp01((x - e0) / (e1 - e0));
   return t * t * (3 - 2 * t);
 };
+const easeInOutCubic = (x) => {
+  const t = clamp01(x);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
 
 /**
- * Hand-painted dark obsidian wall with glowing molten lava cracks.
+ * Smooth 1-of-1 cinematic camera helper with dynamic FOV, organic micro-drift, and weighted shake.
+ */
+function setCinematicCam(camera, pos, target, opts = {}) {
+  const t = opts.t ?? 0;
+  const drift = opts.drift ?? 0.035;
+  const shake = opts.shake ?? 0;
+  const dx = Math.sin(t * 1.15) * drift + Math.sin(t * 19.0) * shake;
+  const dy = Math.cos(t * 0.95) * drift * 0.7 + Math.cos(t * 23.0) * shake * 0.7;
+
+  camera.position.set(pos[0] + dx, pos[1] + dy, pos[2]);
+  camera.lookAt(target[0], target[1], target[2]);
+
+  if (opts.fov && Math.abs(camera.fov - opts.fov) > 0.05) {
+    camera.fov = opts.fov;
+    camera.updateProjectionMatrix();
+  }
+}
+
+/**
+ * Hand-painted dark obsidian wall with soft glowing molten lava veins (fast 3-pass glow, zero shadowBlur lag).
  */
 function createObsidianLavaMaterial() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#241812';
+
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, 512);
+  bgGrad.addColorStop(0, '#1C130E');
+  bgGrad.addColorStop(0.5, '#261A14');
+  bgGrad.addColorStop(1, '#1A110C');
+  ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle dark rock texture
   for (let i = 0; i < 160; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(12, 8, 6, 0.35)' : 'rgba(58, 36, 24, 0.25)';
-    ctx.fillRect((i * 67) % 512, (i * 97) % 512, 30 + (i % 40), 20 + (i % 35));
-  }
-  // Glowing jagged lava veins
-  for (let c = 0; c < 18; c++) {
-    let x = (c * 93) % 512;
-    let y = (c * 59) % 512;
-    ctx.strokeStyle = c % 2 === 0 ? '#FF6A14' : '#FFB833';
-    ctx.lineWidth = 3 + (c % 3);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(10, 6, 4, 0.25)' : 'rgba(64, 40, 26, 0.18)';
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    for (let s = 0; s < 5; s++) {
-      x += Math.sin(c * 2.1 + s * 1.7) * 38;
-      y += 28 + Math.cos(c + s) * 18;
-      ctx.lineTo(x, y);
-    }
-    ctx.stroke();
+    ctx.ellipse((i * 67) % 512, (i * 97) % 512, 22 + (i % 26), 14 + (i % 18), (i % 5) * 0.3, 0, Math.PI * 2);
+    ctx.fill();
   }
+
+  const veins = [];
+  for (let c = 0; c < 18; c++) {
+    const pts = [];
+    let x = (c * 89) % 512;
+    let y = (c * 57) % 512;
+    pts.push([x, y]);
+    for (let s = 0; s < 5; s++) {
+      x += Math.sin(c * 2.1 + s * 1.6) * 36;
+      y += 29 + Math.cos(c + s) * 16;
+      pts.push([x, y]);
+    }
+    veins.push(pts);
+  }
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const strokeVeins = (color, width) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (const pts of veins) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+    }
+  };
+  // Fast 3-pass additive-style soft glow (outer halo -> orange glow -> gold core)
+  strokeVeins('rgba(255, 68, 0, 0.22)', 14);
+  strokeVeins('rgba(255, 110, 24, 0.65)', 5.5);
+  strokeVeins('#FFE28A', 1.8);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 2);
+  tex.repeat.set(2, 1.5);
   return new THREE.MeshStandardMaterial({
     map: tex,
-    emissive: new THREE.Color('#FF4E00'),
+    emissive: new THREE.Color('#FF5A10'),
     emissiveMap: tex,
-    emissiveIntensity: 0.45,
-    roughness: 0.85,
+    emissiveIntensity: 0.55,
+    roughness: 0.82,
   });
 }
 
@@ -90,30 +135,51 @@ function createMasjidSignTexture() {
 }
 
 /**
- * Animated roaring flame pillar cluster.
+ * Smooth soft-glowing layered flame wall (radial soft plumes — zero sharp low-poly cones!).
  */
-function createFireWall(width = 24, count = 16) {
+function createFireWall(width = 26, count = 16) {
   const g = new THREE.Group();
-  const outerMat = new THREE.MeshBasicMaterial({ color: '#FF4E00', transparent: true, opacity: 0.88 });
-  const innerMat = new THREE.MeshBasicMaterial({ color: '#FFB82E', transparent: true, opacity: 0.92 });
-  const flames = [];
 
+  // Soft vertical radial flame sprite texture
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(128, 360, 18, 128, 280, 220);
+  grad.addColorStop(0.0, 'rgba(255, 245, 190, 0.96)');
+  grad.addColorStop(0.28, 'rgba(255, 175, 45, 0.85)');
+  grad.addColorStop(0.62, 'rgba(255, 78, 8, 0.52)');
+  grad.addColorStop(1.0, 'rgba(180, 20, 0, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 512);
+
+  const flameTex = new THREE.CanvasTexture(canvas);
+  flameTex.colorSpace = THREE.SRGBColorSpace;
+  const flameMat = new THREE.MeshBasicMaterial({
+    map: flameTex,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+
+  const plumes = [];
   for (let i = 0; i < count; i++) {
     const x = ((i / (count - 1)) - 0.5) * width;
-    const h = 5.5 + (i % 4) * 2.2;
-    const fOut = new THREE.Mesh(new THREE.ConeGeometry(1.45, h, 7), outerMat);
-    fOut.position.set(x, h * 0.5, 0);
-    const fIn = new THREE.Mesh(new THREE.ConeGeometry(0.85, h * 0.72, 6), innerMat);
-    fIn.position.set(x, h * 0.36, 0.25);
-    g.add(fOut, fIn);
-    flames.push({ fOut, fIn, baseH: h, phase: i * 1.3 });
+    const h = 7.2 + (i % 4) * 2.2;
+    const w = 3.8 + (i % 3) * 0.9;
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), flameMat);
+    plane.position.set(x, h * 0.42, (i % 3) * 0.45);
+    g.add(plane);
+    plumes.push({ mesh: plane, baseY: h * 0.42, phase: i * 1.15 });
   }
 
   g.userData.update = (t) => {
-    for (const fl of flames) {
-      const flick = 0.86 + Math.sin(t * 9.5 + fl.phase) * 0.16 + Math.cos(t * 14.0 + fl.phase) * 0.08;
-      fl.fOut.scale.set(1, flick, 1);
-      fl.fIn.scale.set(1, flick * 1.06, 1);
+    for (const pl of plumes) {
+      // Silky slow cinematic undulation (never jittery at 30fps)
+      const wave = 0.92 + Math.sin(t * 3.8 + pl.phase) * 0.1 + Math.cos(t * 2.3 + pl.phase) * 0.05;
+      pl.mesh.scale.set(0.96 + (wave - 1) * 0.4, wave, 1);
+      pl.mesh.position.y = pl.baseY + (wave - 1) * 0.9;
     }
   };
   return g;
@@ -283,11 +349,11 @@ export function buildStoryWorlds(scene) {
   const sideAyah = createCastMember('ayah', 'kokoSlate');
   jahanamWorld.add(heroJahanam.group, sideIstri.group, sideTeman.group, sideIbu.group, sideAyah.group);
 
-  // Vast crowd of 48 lightweight 3D figures stretching toward the fortress
+  // Vast crowd of 48 smooth high-segment 3D figures stretching toward the fortress
   const crowdMass = new THREE.Group();
   const crowdColors = ['#3B6EA5', '#8C3B3B', '#587A50', '#B08968', '#5E548E', '#D4C5B0'];
-  const cBodyGeo = new THREE.CylinderGeometry(0.17, 0.22, 0.92, 8);
-  const cHeadGeo = new THREE.SphereGeometry(0.2, 10, 8);
+  const cBodyGeo = new THREE.CylinderGeometry(0.17, 0.22, 0.92, 20);
+  const cHeadGeo = new THREE.SphereGeometry(0.2, 20, 16);
   const cSkinMat = createPaintedMaterial('plaster', { color: '#D8A27A' });
   const cMats = crowdColors.map((c) => createPaintedMaterial('fabric', { color: c }));
   for (let i = 0; i < 48; i++) {
@@ -327,8 +393,8 @@ export function buildStoryWorlds(scene) {
   chainsWorld.add(chainEmbers);
 
   // 9 radiating colossal iron chains stretching up to angelic shafts of light!
-  const ironMat = createPaintedMaterial('paintedMetal', { color: '#3E2B22', roughness: 0.55 });
-  const linkGeo = new THREE.TorusGeometry(0.22, 0.075, 8, 16);
+  const ironMat = createPaintedMaterial('paintedMetal', { color: '#3E2B22', roughness: 0.45 });
+  const linkGeo = new THREE.TorusGeometry(0.22, 0.078, 16, 28);
   const chainGroups = [];
 
   for (let c = -4; c <= 4; c++) {
@@ -558,25 +624,23 @@ export function buildStoryWorlds(scene) {
     wFriend.group.visible = false;
 
     // -----------------------------------------------------------------------
-    // SHOT-BY-SHOT DIRECTING
+    // SHOT-BY-SHOT TRUE 1-OF-1 CINEMATIC CAMERA CHOREOGRAPHY
     // -----------------------------------------------------------------------
+    const e = easeInOutCubic(p);
+
     if (shot.id === 's01_gate_intro') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
       gatePivotL.rotation.y = 0;
       gatePivotR.rotation.y = 0;
       sideGateGlows.forEach((s) => (s.visible = false));
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0,
-        endX: 0,
-        startY: 3.4,
-        endY: 2.8,
-        startZ: 4.5,
-        endZ: -3.2,
-        target: [0, 3.2, -11.5],
-        shakeIntensity,
-        time: t,
-      });
+      // Sweeping crane swoop DOWN over the crowd toward the colossal lava-cracked gate
+      setCinematicCam(
+        camera,
+        [lerp(-0.9, 0.0, e), lerp(5.8, 2.35, e), lerp(7.8, -1.6, e)],
+        [0, lerp(2.2, 3.25, e), -11.5],
+        { fov: lerp(50, 40, e), shake: shakeIntensity, t }
+      );
     } else if (shot.id === 's02_hear_roar') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
       gatePivotL.rotation.y = 0;
@@ -596,8 +660,8 @@ export function buildStoryWorlds(scene) {
       sideIbu.group.position.set(-0.6, 0, 0.2);
       sideIbu.group.rotation.y = 0;
 
-      const shocked = p > 0.32;
-      const tremble = shocked ? Math.sin(t * 32) * 0.02 : 0;
+      const shocked = p > 0.3;
+      const tremble = shocked ? Math.sin(t * 14) * 0.014 : 0;
       heroJahanam.group.position.x = tremble;
 
       poseFull3D(heroJahanam, { expression: shocked ? 'surprised' : 'worried', emote: shocked ? 'sweat' : null }, t);
@@ -605,69 +669,56 @@ export function buildStoryWorlds(scene) {
       poseFull3D(sideTeman, { expression: shocked ? 'surprised' : 'worried' }, t + 0.6);
       poseFull3D(sideIbu, { expression: 'worried' }, t + 0.9);
 
-      if (p < 0.65) {
-        applyCameraRig(camera, 'slowPushIn', p / 0.65, {
-          startX: 0,
-          endX: 0,
-          startY: 1.35,
-          endY: 1.25,
-          startZ: 4.8,
-          endZ: 3.4,
-          target: [0, 1.0, 1.0],
-          shakeIntensity,
-          time: t,
-        });
-      } else {
-        // Cut to over-shoulder view of the roaring fiery fortress wall
-        const k = (p - 0.65) / 0.35;
-        camera.position.set(0, lerp(2.1, 2.8, k), lerp(4.2, 1.2, k));
-        camera.lookAt(0, 3.6, -11.5);
-      }
+      // Continuous sweeping dolly-zoom arc from 3/4 side to dramatic tight front (no hard cut!)
+      const angle = lerp(-0.52, 0.12, e);
+      const rad = lerp(4.9, 2.95, e);
+      setCinematicCam(
+        camera,
+        [Math.sin(angle) * rad, lerp(1.65, 1.18, e), 1.2 + Math.cos(angle) * rad],
+        [0, lerp(1.05, 1.12, e), 1.0],
+        { fov: lerp(45, 34, e), shake: shakeIntensity, t }
+      );
     } else if (shot.id === 's03_chains') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
       for (const ch of chainGroups) {
-        ch.cg.position.y = Math.sin(t * 4.5 + ch.idx) * 0.14;
+        ch.cg.position.y = Math.sin(t * 2.8 + ch.idx) * 0.12;
         ch.angelBeam.userData.update(t);
       }
 
-      applyCameraRig(camera, 'lowAngleAwe', p, {
-        startX: -0.6,
-        endX: 0.6,
-        startY: 1.4,
-        endY: 3.4,
-        startZ: 5.5,
-        endZ: 2.2,
-        startLookY: 2.8,
-        endLookY: 5.8,
-        target: [0, 4.5, -6.0],
-        shakeIntensity,
-        time: t,
-      });
+      // Vertigo soaring fly-through rising between the colossal iron chains toward the light
+      setCinematicCam(
+        camera,
+        [lerp(-1.1, 0.85, e), lerp(1.1, 5.2, e), lerp(5.8, 1.1, e)],
+        [lerp(0.2, -0.1, e), lerp(2.6, 6.2, e), -6.5],
+        { fov: lerp(52, 46, e), shake: shakeIntensity, t }
+      );
     } else if (shot.id === 's04_campfire') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
       campfire.visible = true;
-      const flick = 0.88 + Math.sin(t * 14) * 0.14;
+      const flick = 0.92 + Math.sin(t * 5.5) * 0.08;
       campFlameOut.scale.set(1, flick, 1);
-      campFlameIn.scale.set(1, flick * 1.1, 1);
+      campFlameIn.scale.set(1, flick * 1.06, 1);
 
-      // Start tight on small campfire -> pull back & tilt up to massive Jahanam fire wall
-      const e = smoothstep(0, 1, p);
-      camera.position.set(0, lerp(0.85, 2.35, e), lerp(2.9, 5.2, e));
-      camera.lookAt(0, lerp(0.5, 4.4, e), lerp(1.0, -11.5, e));
+      // Signature foreground-to-monument crane reveal: macro campfire -> swoop up to towering Jahanam wall
+      setCinematicCam(
+        camera,
+        [lerp(-0.35, 0.95, e), lerp(0.72, 3.25, e), lerp(2.55, 5.6, e)],
+        [0, lerp(0.45, 4.3, e), lerp(1.1, -11.5, e)],
+        { fov: lerp(38, 48, e), t }
+      );
     } else if (shot.id === 's05_driven_groups') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
       heroJahanam.group.visible = true;
       sideIstri.group.visible = true;
       sideTeman.group.visible = true;
 
-      // 7 gates swing open dramatically in the second half!
-      const openK = smoothstep(0.45, 0.92, p);
-      gatePivotL.rotation.y = -openK * 1.45;
-      gatePivotR.rotation.y = openK * 1.45;
-      sideGateGlows.forEach((s) => (s.visible = openK > 0.15));
+      const openK = smoothstep(0.32, 0.92, p);
+      gatePivotL.rotation.y = -openK * 1.48;
+      gatePivotR.rotation.y = openK * 1.48;
+      sideGateGlows.forEach((s) => (s.visible = openK > 0.12));
 
-      const walkZ = lerp(2.8, -0.8, p);
-      const bounce = Math.abs(Math.sin(t * 5.5)) * 0.06;
+      const walkZ = lerp(3.2, -1.2, p);
+      const bounce = Math.abs(Math.sin(t * 5.2)) * 0.055;
       heroJahanam.group.position.set(0, bounce, walkZ);
       heroJahanam.group.rotation.y = Math.PI;
       sideIstri.group.position.set(-0.95, bounce, walkZ + 0.3);
@@ -675,22 +726,21 @@ export function buildStoryWorlds(scene) {
       sideTeman.group.position.set(0.95, bounce, walkZ + 0.2);
       sideTeman.group.rotation.y = Math.PI;
 
-      poseFull3D(heroJahanam, walkPose(t, 5.5, 'worried', { slouch: 0.4 }), t);
-      poseFull3D(sideIstri, walkPose(t + 0.4, 5.5, 'worried', { slouch: 0.35 }), t);
-      poseFull3D(sideTeman, walkPose(t + 0.8, 5.5, 'worried', { slouch: 0.4 }), t);
+      poseFull3D(heroJahanam, walkPose(t, 5.2, 'worried', { slouch: 0.4 }), t);
+      poseFull3D(sideIstri, walkPose(t + 0.4, 5.2, 'worried', { slouch: 0.35 }), t);
+      poseFull3D(sideTeman, walkPose(t + 0.8, 5.2, 'worried', { slouch: 0.4 }), t);
 
-      if (p < 0.45) {
-        camera.position.set(0, 1.5, walkZ + 3.8);
-        camera.lookAt(0, 1.0, walkZ);
-      } else {
-        const k = (p - 0.45) / 0.55;
-        camera.position.set(0, lerp(3.4, 5.2, k), lerp(2.5, 6.2, k));
-        camera.lookAt(0, 2.8, -11.5);
-      }
+      // Continuous sweeping drone rise over the marching crowd as all 7 gates swing open!
+      setCinematicCam(
+        camera,
+        [lerp(-1.2, 0.6, e), lerp(1.6, 5.2, e), lerp(walkZ + 3.6, 5.8, e)],
+        [0, lerp(1.1, 3.0, e), lerp(walkZ - 1.5, -11.5, e)],
+        { fov: lerp(42, 50, e), shake: shakeIntensity, t }
+      );
     } else if (shot.id === 's06_guards_ask') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      gatePivotL.rotation.y = -1.45;
-      gatePivotR.rotation.y = 1.45;
+      gatePivotL.rotation.y = -1.48;
+      gatePivotR.rotation.y = 1.48;
       sideGateGlows.forEach((s) => (s.visible = true));
 
       heroJahanam.group.visible = true;
@@ -707,35 +757,19 @@ export function buildStoryWorlds(scene) {
       poseFull3D(sideIstri, { expression: 'surprised', lookY: -0.35 }, t + 0.3);
       poseFull3D(sideTeman, { expression: 'worried', lookY: -0.35 }, t + 0.6);
 
-      if (p < 0.45) {
-        applyCameraRig(camera, 'lowAngleAwe', p / 0.45, {
-          startX: 0,
-          endX: 0,
-          startY: 1.1,
-          endY: 2.2,
-          startZ: -2.2,
-          endZ: -4.2,
-          startLookY: 2.5,
-          endLookY: 5.5,
-          target: [0, 3.5, -11.5],
-          shakeIntensity,
-          time: t,
-        });
-      } else {
-        applyCameraRig(camera, 'slowPushIn', (p - 0.45) / 0.55, {
-          startX: 0,
-          endX: 0,
-          startY: 1.25,
-          endY: 1.15,
-          startZ: 4.4,
-          endZ: 3.1,
-          target: [0, 1.05, 0.9],
-        });
-      }
+      // Smooth grand low-angle orbital sweep looking up at the terrified upturned faces
+      const ang = lerp(-0.42, 0.42, e);
+      const rad = lerp(4.6, 3.1, e);
+      setCinematicCam(
+        camera,
+        [Math.sin(ang) * rad, lerp(0.95, 1.35, e), 1.0 + Math.cos(ang) * rad],
+        [0, lerp(1.15, 1.05, e), 0.9],
+        { fov: lerp(44, 36, e), shake: shakeIntensity, t }
+      );
     } else if (shot.id === 's07_admit_deny') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      gatePivotL.rotation.y = -1.45;
-      gatePivotR.rotation.y = 1.45;
+      gatePivotL.rotation.y = -1.48;
+      gatePivotR.rotation.y = 1.48;
 
       heroJahanam.group.visible = true;
       sideIstri.group.visible = true;
@@ -751,33 +785,31 @@ export function buildStoryWorlds(scene) {
       );
       poseFull3D(sideIstri, { expression: 'worried', slouch: 0.5 }, t + 0.4);
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0,
-        endX: 0,
-        startY: 1.25,
-        endY: 1.1,
-        startZ: 3.4,
-        endZ: 2.35,
-        target: [0, 1.02, 1.0],
-      });
+      // Intimate telephoto slow push-in (fov 34) with gentle organic drift
+      setCinematicCam(
+        camera,
+        [lerp(0.28, -0.1, e), lerp(1.28, 1.08, e), lerp(3.45, 2.35, e)],
+        [0, 1.02, 1.0],
+        { fov: lerp(38, 33, e), drift: 0.025, t }
+      );
     } else if (shot.id === 's08_who_dwellers') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      gatePivotL.rotation.y = -1.45;
-      gatePivotR.rotation.y = 1.45;
+      gatePivotL.rotation.y = -1.48;
+      gatePivotR.rotation.y = 1.48;
       heroJahanam.group.visible = true;
       heroJahanam.group.position.set(0, 0, 1.0);
       heroJahanam.group.rotation.y = 0;
       poseFull3D(heroJahanam, { expression: 'worried', slouch: 0.35 }, t);
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0,
-        endX: 0,
-        startY: 1.35,
-        endY: 1.15,
-        startZ: 4.1,
-        endZ: 2.2,
-        target: [0, 1.05, 1.0],
-      });
+      // Dramatic orbital sweep backlit by the blazing open gate
+      const ang = lerp(-0.15, 0.62, e);
+      const rad = lerp(3.8, 2.55, e);
+      setCinematicCam(
+        camera,
+        [Math.sin(ang) * rad, lerp(1.38, 1.15, e), 1.0 + Math.cos(ang) * rad],
+        [0, 1.05, 1.0],
+        { fov: lerp(42, 36, e), t }
+      );
     } else if (shot.id === 's09_fb_no_shalat') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
       masjidShaft.userData.update(t);
@@ -785,7 +817,6 @@ export function buildStoryWorlds(scene) {
       wHero.group.visible = true;
       wAyah.group.visible = true;
 
-      // Pious neighbor walks toward Masjid while hero lazily turns away
       wAyah.group.position.set(lerp(-0.6, -0.2, p), 0.14, lerp(-0.8, -2.0, p));
       wAyah.group.rotation.y = Math.PI * 0.92;
       wHero.group.position.set(lerp(0.65, 1.15, p), 0.14, -0.4);
@@ -794,17 +825,13 @@ export function buildStoryWorlds(scene) {
       poseFull3D(wAyah, walkPose(t, 5.2, 'warmSmile'), t);
       poseFull3D(wHero, { expression: 'tired', armAction: 'thinkingChin', slouch: 0.25 }, t);
 
-      applyCameraRig(camera, 'lateralTrack', p, {
-        startX: -0.2,
-        endX: 0.55,
-        y: 1.55,
-        z: 4.2,
-        startLookX: 0.0,
-        endLookX: 0.55,
-        target: [0, 1.05, -1.2],
-        shakeIntensity,
-        time: t,
-      });
+      // Smooth crane-down gliding onto Masjid Al-Ikhlas & lazy hero
+      setCinematicCam(
+        camera,
+        [lerp(-0.6, 0.7, e), lerp(2.8, 1.45, e), lerp(5.4, 3.8, e)],
+        [lerp(-0.1, 0.55, e), lerp(1.6, 1.05, e), -1.2],
+        { fov: lerp(46, 40, e), shake: shakeIntensity, t }
+      );
     } else if (shot.id === 's10_fb_no_charity') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
       wHero.group.visible = true;
@@ -816,21 +843,19 @@ export function buildStoryWorlds(scene) {
       beggarBowl.position.set(-0.1, 0.45, -0.42);
 
       const hx = lerp(1.35, -1.25, p);
-      wHero.group.position.set(hx, 0.14 + Math.abs(Math.sin(t * 6)) * 0.06, -0.1);
+      wHero.group.position.set(hx, 0.14 + Math.abs(Math.sin(t * 5.8)) * 0.055, -0.1);
       wHero.group.rotation.y = -Math.PI * 0.45;
 
       poseFull3D(wBeggar, { expression: 'worried', armAction: 'holdForward', slouch: 0.4 }, t);
-      poseFull3D(wHero, walkPose(t, 6.0, 'determined'), t);
+      poseFull3D(wHero, walkPose(t, 5.8, 'determined'), t);
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0.2,
-        endX: -0.25,
-        startY: 1.35,
-        endY: 1.2,
-        startZ: 3.9,
-        endZ: 3.1,
-        target: [-0.2, 0.85, -0.5],
-      });
+      // Low-angle empathetic tracking push toward the sitting beggar
+      setCinematicCam(
+        camera,
+        [lerp(0.6, -0.45, e), lerp(1.15, 0.95, e), lerp(4.0, 2.85, e)],
+        [lerp(0.1, -0.35, e), 0.78, -0.55],
+        { fov: lerp(42, 36, e), t }
+      );
     } else if (shot.id === 's11_fb_gossip') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
       masjid.visible = false;
@@ -843,17 +868,16 @@ export function buildStoryWorlds(scene) {
       wFriend.group.position.set(0.62, 0.1, -1.0);
       wFriend.group.rotation.y = -0.35;
 
-      poseFull3D(wHero, { expression: 'happy', bodyTilt: Math.sin(t * 6) * 0.08, armAction: 'wave' }, t);
-      poseFull3D(wFriend, { expression: 'happy', bodyTilt: -Math.sin(t * 6) * 0.08, armAction: 'holdForward' }, t + 0.4);
+      poseFull3D(wHero, { expression: 'happy', bodyTilt: Math.sin(t * 4.5) * 0.07, armAction: 'wave' }, t);
+      poseFull3D(wFriend, { expression: 'happy', bodyTilt: -Math.sin(t * 4.5) * 0.07, armAction: 'holdForward' }, t + 0.4);
 
-      applyCameraRig(camera, 'orbitShot', p, {
-        radius: 3.9,
-        startAngle: -0.18,
-        endAngle: 0.18,
-        startY: 1.55,
-        endY: 1.48,
-        target: [0, 1.0, -0.6],
-      });
+      const ang = lerp(-0.34, 0.34, e);
+      setCinematicCam(
+        camera,
+        [Math.sin(ang) * 3.85, lerp(1.58, 1.42, e), -0.6 + Math.cos(ang) * 3.85],
+        [0, 1.0, -0.6],
+        { fov: 40, t }
+      );
     } else if (shot.id === 's12_fb_deny_day') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
       wAyah.group.visible = true;
@@ -865,17 +889,14 @@ export function buildStoryWorlds(scene) {
       wHero.group.rotation.y = -0.65;
 
       poseFull3D(wAyah, { expression: 'worried', armAction: 'pointWarn' }, t);
-      poseFull3D(wHero, { expression: 'smirk', lookX: Math.sin(t * 7) * 0.45, bodyTilt: -0.08 }, t);
+      poseFull3D(wHero, { expression: 'smirk', lookX: Math.sin(t * 5.2) * 0.42, bodyTilt: -0.08 }, t);
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0,
-        endX: 0.15,
-        startY: 1.4,
-        endY: 1.32,
-        startZ: 4.5,
-        endZ: 3.5,
-        target: [0, 1.0, -0.5],
-      });
+      setCinematicCam(
+        camera,
+        [lerp(-0.45, 0.45, e), lerp(1.48, 1.26, e), lerp(4.6, 3.25, e)],
+        [lerp(0, 0.25, e), 1.02, -0.5],
+        { fov: lerp(42, 36, e), t }
+      );
     } else if (shot.id === 's13_palace_feast') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
       pFloor.material = pFloorGold;
@@ -890,15 +911,15 @@ export function buildStoryWorlds(scene) {
       richMan.group.rotation.y = 0;
       poseFull3D(richMan, { expression: 'happy', armAction: 'wave', emote: 'heart' }, t);
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0,
-        endX: 0,
-        startY: 1.75,
-        endY: 1.45,
-        startZ: 4.6,
-        endZ: 3.4,
-        target: [0, 1.05, -0.3],
-      });
+      // Regal gliding arc around the golden banquet hall
+      const ang = lerp(-0.32, 0.22, e);
+      const rad = lerp(4.7, 3.25, e);
+      setCinematicCam(
+        camera,
+        [Math.sin(ang) * rad, lerp(1.95, 1.42, e), -0.3 + Math.cos(ang) * rad],
+        [0, 1.05, -0.35],
+        { fov: lerp(44, 38, e), t }
+      );
     } else if (shot.id === 's14_fire_dip_gray') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.desaturatedGray);
       pFloor.material = pFloorGray;
@@ -908,9 +929,9 @@ export function buildStoryWorlds(scene) {
       throneBack.material = throneGray;
       foodMeshes.forEach((f) => (f.mesh.material = foodGrayMat));
       ashField.visible = true;
-      ashField.userData.update(t * 0.6);
+      ashField.userData.update(t * 0.55);
 
-      const tremble = Math.sin(t * 28) * 0.018;
+      const tremble = Math.sin(t * 14) * 0.012;
       richMan.group.position.set(tremble, 0.08, -0.65);
       richMan.group.rotation.y = 0;
       poseFull3D(
@@ -924,59 +945,48 @@ export function buildStoryWorlds(scene) {
         t
       );
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0,
-        endX: 0,
-        startY: 1.5,
-        endY: 1.25,
-        startZ: 3.8,
-        endZ: 2.45,
-        target: [0, 1.08, -0.55],
-        shakeIntensity,
-        time: t,
-      });
+      // Heavy vertigo slow-motion telephoto push-in (fov 44 -> 32)
+      setCinematicCam(
+        camera,
+        [lerp(-0.18, 0.0, e), lerp(1.55, 1.2, e), lerp(3.9, 2.35, e)],
+        [0, 1.08, -0.58],
+        { fov: lerp(44, 32, e), shake: shakeIntensity, drift: 0.02, t }
+      );
     } else if (shot.id === 's15_gate_closes') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
       crowdMass.visible = false;
 
-      // Massive gate slams shut!
-      const closeK = smoothstep(0.1, 0.78, p);
-      gatePivotL.rotation.y = lerp(-1.35, 0, closeK);
-      gatePivotR.rotation.y = lerp(1.35, 0, closeK);
+      const closeK = smoothstep(0.08, 0.76, p);
+      gatePivotL.rotation.y = lerp(-1.42, 0, closeK);
+      gatePivotR.rotation.y = lerp(1.42, 0, closeK);
       sideGateGlows.forEach((s) => (s.visible = closeK < 0.7));
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0,
-        endX: 0,
-        startY: 2.8,
-        endY: 2.5,
-        startZ: -1.8,
-        endZ: -3.6,
-        target: [0, 2.8, -11.5],
-        shakeIntensity,
-        time: t,
-      });
+      // Monumental weighted pull-back as the obsidian doors slam shut
+      setCinematicCam(
+        camera,
+        [0, lerp(2.2, 3.1, e), lerp(-4.2, -1.2, e)],
+        [0, 2.8, -11.5],
+        { fov: lerp(40, 48, e), shake: shakeIntensity, t }
+      );
     } else if (shot.id === 's16_mosque_hope') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
       masjidShaft.userData.update(t);
 
       wHero.group.visible = true;
-      const walkK = smoothstep(0.12, 0.95, p);
-      const bounce = walkK > 0.02 ? Math.abs(Math.sin(t * 5.8)) * 0.06 : 0;
+      const walkK = smoothstep(0.1, 0.95, p);
+      const bounce = walkK > 0.02 ? Math.abs(Math.sin(t * 5.4)) * 0.055 : 0;
       wHero.group.position.set(0, 0.14 + bounce, lerp(0.5, -2.0, walkK));
       wHero.group.rotation.y = Math.PI;
 
-      poseFull3D(wHero, walkPose(t, 5.8, 'warmSmile', { emote: p > 0.55 ? 'heart' : null }), t);
+      poseFull3D(wHero, walkPose(t, 5.4, 'warmSmile', { emote: p > 0.55 ? 'heart' : null }), t);
 
-      applyCameraRig(camera, 'slowPushIn', p, {
-        startX: 0,
-        endX: 0,
-        startY: 1.55,
-        endY: 1.45,
-        startZ: 4.1,
-        endZ: 1.4,
-        target: [0, 1.25, -2.5],
-      });
+      // Poetic hopeful follow-cam rising gently into the sunlit golden Mosque doorway
+      setCinematicCam(
+        camera,
+        [lerp(0.65, 0.0, e), lerp(1.38, 2.15, e), lerp(4.2, 1.35, e)],
+        [0, lerp(1.15, 1.55, e), -2.5],
+        { fov: lerp(42, 46, e), t }
+      );
     }
   }
 

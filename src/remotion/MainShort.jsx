@@ -30,9 +30,7 @@ export const MainShort = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const glW = Math.round(width * 0.6667);
-    const glH = Math.round(height * 0.6667);
-
+    // Native Full HD 1080x1920 WebGL buffer for razor-sharp smooth edges (8-chunk parallel CI handles it fast!)
     const renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -41,11 +39,11 @@ export const MainShort = () => {
       powerPreference: 'high-performance',
     });
     renderer.setPixelRatio(1);
-    renderer.setSize(glW, glH, false);
+    renderer.setSize(width, height, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 140);
