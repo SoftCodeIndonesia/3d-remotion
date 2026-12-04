@@ -129,6 +129,9 @@ jobs:
           path: chunks
           merge-multiple: true
 
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Concatenate video chunks and mux public/voiceover.mp3
         run: |
           mkdir -p out
