@@ -1,0 +1,18 @@
+{
+  "name": "hari-pertama-jahanam",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/remotion/index.jsx",
+    "render": "remotion render src/remotion/index.jsx MainShort out/hari-pertama-jahanam.mp4",
+    "still": "remotion still src/remotion/index.jsx MainShort"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.242",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.242",
+    "three": "^0.170.0"
+  }
+}
