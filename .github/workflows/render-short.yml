@@ -1,6 +1,9 @@
 name: Render Chibi 3D Short (Parallel Remotion + FFmpeg)
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       chunks:
@@ -138,12 +141,12 @@ jobs:
             -c:v copy \
             -c:a aac -b:a 192k \
             -movflags +faststart \
-            "out/${{ inputs.output_name }}"
-          ls -lh "out/${{ inputs.output_name }}"
+            "out/${{ inputs.output_name || 'patok-tanah-short.mp4' }}"
+          ls -lh "out/${{ inputs.output_name || 'patok-tanah-short.mp4' }}"
 
       - name: Upload Final MP4 Artifact
         uses: actions/upload-artifact@v4
         with:
           name: final-video
-          path: out/${{ inputs.output_name }}
+          path: out/${{ inputs.output_name || 'patok-tanah-short.mp4' }}
           retention-days: 14
