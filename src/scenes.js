@@ -1,14 +1,12 @@
 import * as THREE from 'three';
 import { createCastMember, walkPose, wavePose } from './chibiFull3d.js';
 import {
-  applyCameraRig,
   WORLD_LIGHTING_PRESETS,
   createEmberField,
 } from './directorKit.js';
 import {
   createPaintedMaterial,
   createSkyTexture,
-  addInkOutline,
   makePaintedBox,
 } from './paintedTextures.js';
 import { LightingRig, createVolumetricShaft } from './lighting.js';
@@ -25,14 +23,14 @@ const easeInOutCubic = (x) => {
 };
 
 /**
- * Smooth 1-of-1 cinematic camera helper with dynamic FOV, organic micro-drift, and weighted shake.
+ * Smooth 1-of-1 cinematic camera with dynamic FOV, gentle handheld drift, and impact shake.
  */
 function setCinematicCam(camera, pos, target, opts = {}) {
   const t = opts.t ?? 0;
-  const drift = opts.drift ?? 0.035;
+  const drift = opts.drift ?? 0.03;
   const shake = opts.shake ?? 0;
-  const dx = Math.sin(t * 1.15) * drift + Math.sin(t * 19.0) * shake;
-  const dy = Math.cos(t * 0.95) * drift * 0.7 + Math.cos(t * 23.0) * shake * 0.7;
+  const dx = Math.sin(t * 1.1) * drift + Math.sin(t * 19.0) * shake;
+  const dy = Math.cos(t * 0.9) * drift * 0.7 + Math.cos(t * 23.0) * shake * 0.7;
 
   camera.position.set(pos[0] + dx, pos[1] + dy, pos[2]);
   camera.lookAt(target[0], target[1], target[2]);
@@ -44,47 +42,34 @@ function setCinematicCam(camera, pos, target, opts = {}) {
 }
 
 /**
- * Hand-painted dark obsidian wall with soft glowing molten lava veins (fast 3-pass glow, zero shadowBlur lag).
+ * Glowing obsidian wall with clean molten magma veins (3-pass glow, zero lag).
  */
 function createObsidianLavaMaterial() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, 512);
-  bgGrad.addColorStop(0, '#1C130E');
-  bgGrad.addColorStop(0.5, '#261A14');
-  bgGrad.addColorStop(1, '#1A110C');
-  ctx.fillStyle = bgGrad;
+  ctx.fillStyle = '#1E140E';
   ctx.fillRect(0, 0, 512, 512);
 
-  for (let i = 0; i < 160; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(10, 6, 4, 0.25)' : 'rgba(64, 40, 26, 0.18)';
-    ctx.beginPath();
-    ctx.ellipse((i * 67) % 512, (i * 97) % 512, 22 + (i % 26), 14 + (i % 18), (i % 5) * 0.3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
   const veins = [];
-  for (let c = 0; c < 18; c++) {
+  for (let c = 0; c < 20; c++) {
     const pts = [];
-    let x = (c * 89) % 512;
-    let y = (c * 57) % 512;
+    let x = (c * 83) % 512;
+    let y = (c * 61) % 512;
     pts.push([x, y]);
     for (let s = 0; s < 5; s++) {
-      x += Math.sin(c * 2.1 + s * 1.6) * 36;
-      y += 29 + Math.cos(c + s) * 16;
+      x += Math.sin(c * 2.1 + s * 1.6) * 34;
+      y += 28 + Math.cos(c + s) * 14;
       pts.push([x, y]);
     }
     veins.push(pts);
   }
-
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const strokeVeins = (color, width) => {
+  const drawVeins = (color, w) => {
     ctx.strokeStyle = color;
-    ctx.lineWidth = width;
+    ctx.lineWidth = w;
     for (const pts of veins) {
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
@@ -92,23 +77,71 @@ function createObsidianLavaMaterial() {
       ctx.stroke();
     }
   };
-  // Fast 3-pass additive-style soft glow (outer halo -> orange glow -> gold core)
-  strokeVeins('rgba(255, 68, 0, 0.22)', 14);
-  strokeVeins('rgba(255, 110, 24, 0.65)', 5.5);
-  strokeVeins('#FFE28A', 1.8);
+  drawVeins('rgba(255, 72, 0, 0.26)', 13);
+  drawVeins('rgba(255, 118, 22, 0.72)', 4.8);
+  drawVeins('#FFE58F', 1.6);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 1.5);
+  tex.repeat.set(4, 2);
   return new THREE.MeshStandardMaterial({
     map: tex,
     emissive: new THREE.Color('#FF5A10'),
     emissiveMap: tex,
-    emissiveIntensity: 0.55,
-    roughness: 0.82,
+    emissiveIntensity: 0.65,
+    roughness: 0.8,
   });
+}
+
+/**
+ * Scorched orange desert ground with glowing lava fissure cracks near the fortress.
+ */
+function createScorchedGroundMaterial() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#D97B29';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 180; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(175, 80, 18, 0.2)' : 'rgba(255, 168, 72, 0.18)';
+    ctx.beginPath();
+    ctx.ellipse((i * 71) % 512, (i * 113) % 512, 26 + (i % 34), 14 + (i % 20), (i % 5) * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(14, 14);
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
+}
+
+/**
+ * Checkered warm marble floor for the Palace banquet hall.
+ */
+function createCheckeredMarbleMaterial(gray = false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const c1 = gray ? '#7A7874' : '#F4E5C2';
+  const c2 = gray ? '#63615E' : '#DFC38D';
+  const cell = 64;
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? c1 : c2;
+      ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 });
 }
 
 /**
@@ -135,21 +168,19 @@ function createMasjidSignTexture() {
 }
 
 /**
- * Smooth soft-glowing layered flame wall (radial soft plumes — zero sharp low-poly cones!).
+ * Massive roaring golden-orange radial flame wall filling the entire upper horizon!
  */
-function createFireWall(width = 26, count = 16) {
+function createMassiveFireWall(width = 64, count = 24, heightScale = 1.0) {
   const g = new THREE.Group();
-
-  // Soft vertical radial flame sprite texture
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(128, 360, 18, 128, 280, 220);
-  grad.addColorStop(0.0, 'rgba(255, 245, 190, 0.96)');
-  grad.addColorStop(0.28, 'rgba(255, 175, 45, 0.85)');
-  grad.addColorStop(0.62, 'rgba(255, 78, 8, 0.52)');
-  grad.addColorStop(1.0, 'rgba(180, 20, 0, 0.0)');
+  const grad = ctx.createRadialGradient(128, 390, 18, 128, 280, 235);
+  grad.addColorStop(0.0, 'rgba(255, 225, 110, 0.55)');
+  grad.addColorStop(0.32, 'rgba(255, 118, 18, 0.45)');
+  grad.addColorStop(0.68, 'rgba(220, 42, 0, 0.28)');
+  grad.addColorStop(1.0, 'rgba(140, 12, 0, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 512);
 
@@ -166,35 +197,34 @@ function createFireWall(width = 26, count = 16) {
   const plumes = [];
   for (let i = 0; i < count; i++) {
     const x = ((i / (count - 1)) - 0.5) * width;
-    const h = 7.2 + (i % 4) * 2.2;
-    const w = 3.8 + (i % 3) * 0.9;
+    const h = (16.5 + (i % 4) * 4.2) * heightScale;
+    const w = (7.2 + (i % 3) * 1.8) * heightScale;
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), flameMat);
-    plane.position.set(x, h * 0.42, (i % 3) * 0.45);
+    plane.position.set(x, h * 0.42, (i % 3) * 0.7);
     g.add(plane);
     plumes.push({ mesh: plane, baseY: h * 0.42, phase: i * 1.15 });
   }
 
   g.userData.update = (t) => {
     for (const pl of plumes) {
-      // Silky slow cinematic undulation (never jittery at 30fps)
-      const wave = 0.92 + Math.sin(t * 3.8 + pl.phase) * 0.1 + Math.cos(t * 2.3 + pl.phase) * 0.05;
-      pl.mesh.scale.set(0.96 + (wave - 1) * 0.4, wave, 1);
-      pl.mesh.position.y = pl.baseY + (wave - 1) * 0.9;
+      const wave = 0.92 + Math.sin(t * 3.6 + pl.phase) * 0.1 + Math.cos(t * 2.1 + pl.phase) * 0.05;
+      pl.mesh.scale.set(0.96 + (wave - 1) * 0.35, wave, 1);
+      pl.mesh.position.y = pl.baseY + (wave - 1) * 1.4;
     }
   };
   return g;
 }
 
 /**
- * Helper to apply articulated Full 3D poses + breathing.
+ * Helper to apply articulated Full 3D poses + smooth breathing.
  */
 function poseFull3D(member, pose = {}, t = 0) {
   const exprAlias = { crying: 'worried', sad: 'worried', smirk: 'determined' };
-  const b = Math.sin(t * 3.2) * 0.018;
+  const b = Math.sin(t * 3.2) * 0.016;
   const out = {
     ...pose,
     expression: exprAlias[pose.expression] || pose.expression || 'warmSmile',
-    squashX: (pose.squashX ?? 1) - b * 0.6,
+    squashX: (pose.squashX ?? 1) - b * 0.5,
     squashY: (pose.squashY ?? 1) + b,
   };
   if (pose.armAction === 'stressHead') {
@@ -218,301 +248,358 @@ function poseFull3D(member, pose = {}, t = 0) {
 }
 
 /**
- * Builds all 4 Chibi Full 3D worlds for "Hari Pertama di Neraka Jahanam".
+ * Builds all 4 colossal 1-of-1 Chibi Full 3D worlds matching the reference video's scale & framing!
  */
 export function buildStoryWorlds(scene) {
   const lighting = new LightingRig(scene);
 
   // =========================================================================
-  // WORLD 1: GERBANG NERAKA JAHANAM (7 Gates, Fire Wall, Crowd, Campfire)
+  // WORLD 1: COLOSSAL 7-GATE FORTRESS OF JAHANAM + 160-PERSON CROWD
   // =========================================================================
   const jahanamWorld = new THREE.Group();
 
-  const scorchedMat = createPaintedMaterial('stone', { color: '#C86D28', repeat: [12, 12] });
-  const jGround = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), scorchedMat);
+  const scorchedMat = createScorchedGroundMaterial();
+  const jGround = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), scorchedMat);
   jGround.rotation.x = -Math.PI / 2;
   jGround.receiveShadow = true;
   jahanamWorld.add(jGround);
 
-  // Monumental obsidian fortress wall with 7 spiked towers
+  // Colossal 7-Gate Obsidian Fortress spanning x in [-26, 26], height 15m!
   const wallMat = createObsidianLavaMaterial();
+  const doorMat = createPaintedMaterial('paintedMetal', { color: '#3E2616', roughness: 0.6 });
+  const ringMat = new THREE.MeshStandardMaterial({ color: '#E8A838', metalness: 0.65, roughness: 0.3 });
+
   const fortress = new THREE.Group();
-  fortress.position.set(0, 0, -11.5);
+  fortress.position.set(0, 0, -24.0);
 
-  const wallL = makePaintedBox(11.0, 7.6, 1.8, wallMat, true);
-  wallL.position.set(-7.1, 3.8, 0);
-  const wallR = makePaintedBox(11.0, 7.6, 1.8, wallMat, true);
-  wallR.position.set(7.1, 3.8, 0);
-  const wallTop = makePaintedBox(3.4, 2.6, 1.8, wallMat, true);
-  wallTop.position.set(0, 6.4, 0);
-  fortress.add(wallL, wallR, wallTop);
+  // Solid continuous obsidian fortress wall spanning x in [-28, 28] (zero gaps between gates!)
+  const gateXs = [-21, -14, -7, 0, 7, 14, 21];
+  const allGatePivots = [];
+  const allGateGlows = [];
 
-  // 7 towering spiked obsidian spires along the wall
-  const spireXs = [-10.5, -7.2, -4.0, -1.7, 1.7, 4.0, 7.2, 10.5];
-  for (const sx of spireXs) {
-    const tower = makePaintedBox(0.9, 9.2, 2.0, wallMat, true);
-    tower.position.set(sx, 4.6, 0.1);
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.4, 4), wallMat);
-    spike.position.set(sx, 10.4, 0.1);
-    spike.rotation.y = Math.PI * 0.25;
-    fortress.add(tower, spike);
-  }
+  for (let i = 0; i < gateXs.length; i++) {
+    const gx = gateXs[i];
+    const isCenter = i === 3;
+    const gW = isCenter ? 4.2 : 2.6;
+    const gH = isCenter ? 8.2 : 5.6;
 
-  // Main central double doors (swing open/closed!)
-  const doorMat = createPaintedMaterial('paintedMetal', { color: '#3B2518', roughness: 0.65 });
-  const ringMat = new THREE.MeshStandardMaterial({ color: '#D99B38', metalness: 0.6, roughness: 0.35 });
+    // Continuous solid wall filler between adjacent gates
+    const leftFillerW = isCenter ? 3.6 : i === 4 ? 3.6 : 4.4;
+    const pilX = gx - gW * 0.5 - leftFillerW * 0.5;
+    const pilL = makePaintedBox(leftFillerW + 0.15, 11.5, 2.6, wallMat, false);
+    pilL.position.set(pilX, 5.75, 0);
+    const spireL = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4.0, 4), wallMat);
+    spireL.position.set(pilX, 13.5, 0);
+    spireL.rotation.y = Math.PI * 0.25;
+    fortress.add(pilL, spireL);
 
-  const gatePivotL = new THREE.Group();
-  gatePivotL.position.set(-1.6, 0, 0.75);
-  const gateLeafL = makePaintedBox(1.58, 5.1, 0.26, doorMat, true);
-  gateLeafL.position.set(0.79, 2.55, 0);
-  const ringL = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 8, 20), ringMat);
-  ringL.position.set(1.2, 2.4, 0.18);
-  gatePivotL.add(gateLeafL, ringL);
+    if (i === gateXs.length - 1) {
+      const pilR = makePaintedBox(4.6, 11.5, 2.6, wallMat, false);
+      pilR.position.set(gx + gW * 0.5 + 2.3, 5.75, 0);
+      const spireR = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4.0, 4), wallMat);
+      spireR.position.set(gx + gW * 0.5 + 2.3, 13.5, 0);
+      spireR.rotation.y = Math.PI * 0.25;
+      fortress.add(pilR, spireR);
+    }
 
-  const gatePivotR = new THREE.Group();
-  gatePivotR.position.set(1.6, 0, 0.75);
-  const gateLeafR = makePaintedBox(1.58, 5.1, 0.26, doorMat, true);
-  gateLeafR.position.set(-0.79, 2.55, 0);
-  const ringR = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 8, 20), ringMat);
-  ringR.position.set(-1.2, 2.4, 0.18);
-  gatePivotR.add(gateLeafR, ringR);
+    const lintelH = 11.5 - gH;
+    const lintel = makePaintedBox(gW + 0.4, lintelH, 2.4, wallMat, true);
+    lintel.position.set(gx, gH + lintelH * 0.5, 0);
+    fortress.add(lintel);
 
-  // Blinding inner furnace glow behind the main gate
-  const gateGlow = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.5, 5.4),
-    new THREE.MeshBasicMaterial({ color: '#FFB833' })
-  );
-  gateGlow.position.set(0, 2.6, -0.2);
+    // Double swinging iron doors for EVERY SINGLE ONE of the 7 gates!
+    const pivL = new THREE.Group();
+    pivL.position.set(gx - gW * 0.5, 0, 1.05);
+    const leafL = makePaintedBox(gW * 0.49, gH, 0.3, doorMat, true);
+    leafL.position.set(gW * 0.245, gH * 0.5, 0);
+    pivL.add(leafL);
 
-  // Side glowing gate slits (representing the 7 gates opening)
-  const sideGateGlows = [];
-  for (const gx of [-8.8, -5.6, -3.0, 3.0, 5.6, 8.8]) {
-    const sg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.1, 3.4),
-      new THREE.MeshBasicMaterial({ color: '#FF7B1A' })
+    const pivR = new THREE.Group();
+    pivR.position.set(gx + gW * 0.5, 0, 1.05);
+    const leafR = makePaintedBox(gW * 0.49, gH, 0.3, doorMat, true);
+    leafR.position.set(-gW * 0.245, gH * 0.5, 0);
+    pivR.add(leafR);
+
+    if (isCenter) {
+      const rL = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 12, 24), ringMat);
+      rL.position.set(gW * 0.36, gH * 0.44, 0.22);
+      pivL.add(rL);
+      const rR = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 12, 24), ringMat);
+      rR.position.set(-gW * 0.36, gH * 0.44, 0.22);
+      pivR.add(rR);
+    }
+
+    // Blinding molten gold-orange furnace glow behind each gate
+    const glow = new THREE.Mesh(
+      new THREE.PlaneGeometry(gW * 1.05, gH * 1.02),
+      new THREE.MeshBasicMaterial({ color: '#FFCC44' })
     );
-    sg.position.set(gx, 1.7, 0.96);
-    fortress.add(sg);
-    sideGateGlows.push(sg);
+    glow.position.set(gx, gH * 0.5, -0.1);
+
+    fortress.add(pivL, pivR, glow);
+    allGatePivots.push({ pivL, pivR });
+    allGateGlows.push(glow);
   }
 
-  fortress.add(gatePivotL, gatePivotR, gateGlow);
   jahanamWorld.add(fortress);
 
-  // Roaring fire wall rising above and behind the fortress
-  const fireWall = createFireWall(26, 18);
-  fireWall.position.set(0, 4.2, -13.2);
+  // Massive fire wall blazing above the entire 7-gate fortress!
+  const fireWall = createMassiveFireWall(64, 24, 1.0);
+  fireWall.position.set(0, 9.0, -27.0);
   jahanamWorld.add(fireWall);
 
-  // Rising glowing embers
-  const emberField = createEmberField({ count: 120, spreadX: 12, spreadY: 8, spreadZ: 14, color: '#FFC252' });
+  const emberField = createEmberField({ count: 140, spreadX: 28, spreadY: 14, spreadZ: 30, color: '#FFD066' });
   jahanamWorld.add(emberField);
 
-  // Small earthly campfire (for s04 1/70th heat contrast!)
+  // Earthly campfire foreground prop (for s04 1/70th heat contrast)
   const campfire = new THREE.Group();
   const logMat = createPaintedMaterial('woodPlank', { color: '#59361C' });
-  const rockMat = createPaintedMaterial('stone', { color: '#78726B' });
+  const rockMat = createPaintedMaterial('stone', { color: '#8A847C' });
   for (let i = 0; i < 4; i++) {
-    const log = makePaintedBox(0.16, 0.16, 0.95, logMat, true);
-    log.position.set(0, 0.12, 0);
+    const log = makePaintedBox(0.15, 0.15, 0.9, logMat, true);
+    log.position.set(0, 0.11, 0);
     log.rotation.y = (i / 4) * Math.PI;
-    log.rotation.x = 0.25;
+    log.rotation.x = 0.24;
     campfire.add(log);
   }
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2;
-    const stone = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), rockMat);
-    stone.scale.set(1.2, 0.7, 1.0);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const stone = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), rockMat);
+    stone.scale.set(1.25, 0.65, 1.0);
     stone.position.set(Math.cos(a) * 0.52, 0.08, Math.sin(a) * 0.52);
     campfire.add(stone);
   }
   const campFlameOut = new THREE.Mesh(
-    new THREE.ConeGeometry(0.32, 0.85, 7),
-    new THREE.MeshBasicMaterial({ color: '#FF5A00', transparent: true, opacity: 0.9 })
+    new THREE.SphereGeometry(0.28, 16, 14),
+    new THREE.MeshBasicMaterial({ color: '#FF5E00', transparent: true, opacity: 0.9 })
   );
-  campFlameOut.position.y = 0.48;
+  campFlameOut.scale.set(1.0, 2.2, 1.0);
+  campFlameOut.position.y = 0.45;
   const campFlameIn = new THREE.Mesh(
-    new THREE.ConeGeometry(0.18, 0.52, 6),
-    new THREE.MeshBasicMaterial({ color: '#FFE066' })
+    new THREE.SphereGeometry(0.16, 14, 12),
+    new THREE.MeshBasicMaterial({ color: '#FFF088' })
   );
+  campFlameIn.scale.set(1.0, 2.0, 1.0);
   campFlameIn.position.y = 0.34;
   campfire.add(campFlameOut, campFlameIn);
-  campfire.position.set(0, 0, 1.2);
+  campfire.position.set(0, 0, 8.0);
   jahanamWorld.add(campfire);
 
-  // Protagonist + Full 3D crowd in Jahanam
+  // 160+ tiny colorful humans across the vast plain (InstancedMesh = ultra-fast!)
+  const crowdCount = 160;
+  const crowdBodyInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.16, 0.21, 0.88, 14),
+    new THREE.MeshStandardMaterial({ roughness: 0.75 }),
+    crowdCount
+  );
+  const crowdHeadInst = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.2, 16, 12),
+    createPaintedMaterial('plaster', { color: '#D9A176' }),
+    crowdCount
+  );
+  const palette = [
+    new THREE.Color('#2E74B5'), new THREE.Color('#9E3B3B'), new THREE.Color('#4B8A4E'),
+    new THREE.Color('#D6C8B4'), new THREE.Color('#6C5B7B'), new THREE.Color('#C88A36'),
+  ];
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < crowdCount; i++) {
+    const row = Math.floor(i / 20);
+    const col = i % 20;
+    const x = (col - 9.5) * 2.1 + Math.sin(i * 4.7) * 0.55;
+    const z = 5.5 - row * 3.1 + Math.cos(i * 3.3) * 0.55;
+    dummy.position.set(x, 0.44, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    crowdBodyInst.setMatrixAt(i, dummy.matrix);
+    crowdBodyInst.setColorAt(i, palette[i % palette.length]);
+
+    dummy.position.set(x, 1.08, z);
+    dummy.updateMatrix();
+    crowdHeadInst.setMatrixAt(i, dummy.matrix);
+  }
+  crowdBodyInst.instanceMatrix.needsUpdate = true;
+  if (crowdBodyInst.instanceColor) crowdBodyInst.instanceColor.needsUpdate = true;
+  crowdHeadInst.instanceMatrix.needsUpdate = true;
+  const crowdMass = new THREE.Group();
+  crowdMass.add(crowdBodyInst, crowdHeadInst);
+  jahanamWorld.add(crowdMass);
+
+  // Foreground Chibi Full 3D heroes in Jahanam
   const heroJahanam = createCastMember('suami', 'kasual');
   const sideIstri = createCastMember('istri', 'gamisMarun');
   const sideTeman = createCastMember('teman1', 'kokoZaitun');
   const sideIbu = createCastMember('ibu', 'gamisCoksu');
-  const sideAyah = createCastMember('ayah', 'kokoSlate');
-  jahanamWorld.add(heroJahanam.group, sideIstri.group, sideTeman.group, sideIbu.group, sideAyah.group);
-
-  // Vast crowd of 48 smooth high-segment 3D figures stretching toward the fortress
-  const crowdMass = new THREE.Group();
-  const crowdColors = ['#3B6EA5', '#8C3B3B', '#587A50', '#B08968', '#5E548E', '#D4C5B0'];
-  const cBodyGeo = new THREE.CylinderGeometry(0.17, 0.22, 0.92, 20);
-  const cHeadGeo = new THREE.SphereGeometry(0.2, 20, 16);
-  const cSkinMat = createPaintedMaterial('plaster', { color: '#D8A27A' });
-  const cMats = crowdColors.map((c) => createPaintedMaterial('fabric', { color: c }));
-  for (let i = 0; i < 48; i++) {
-    const row = Math.floor(i / 12);
-    const col = i % 12;
-    const fg = new THREE.Group();
-    const b = new THREE.Mesh(cBodyGeo, cMats[i % cMats.length]);
-    b.position.y = 0.46;
-    const h = new THREE.Mesh(cHeadGeo, cSkinMat);
-    h.position.y = 1.1;
-    fg.add(b, h);
-    fg.position.set(
-      (col - 5.5) * 1.4 + Math.sin(i * 3.1) * 0.3,
-      0,
-      -2.2 - row * 1.85 + Math.cos(i * 2.7) * 0.3
-    );
-    crowdMass.add(fg);
-  }
-  jahanamWorld.add(crowdMass);
+  jahanamWorld.add(heroJahanam.group, sideIstri.group, sideTeman.group, sideIbu.group);
 
   scene.add(jahanamWorld);
 
   // =========================================================================
-  // WORLD 2: 70,000 CHAINS PULLED BY ANGELIC LIGHT BEAMS (s03_chains)
+  // WORLD 2: SYMMETRIC TUNNEL OF 70,000 CHAINS + VERTICAL ANGELIC LIGHT PILLARS
   // =========================================================================
   const chainsWorld = new THREE.Group();
 
-  const chainFloor = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), scorchedMat);
+  const chainFloor = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), scorchedMat);
   chainFloor.rotation.x = -Math.PI / 2;
   chainsWorld.add(chainFloor);
 
-  const chainFire = createFireWall(28, 16);
-  chainFire.position.set(0, 1.5, -16);
+  const chainFire = createMassiveFireWall(58, 20, 0.85);
+  chainFire.position.set(0, 3.0, -30);
   chainsWorld.add(chainFire);
 
-  const chainEmbers = createEmberField({ count: 100, spreadX: 12, spreadY: 9, spreadZ: 14, color: '#FFD980' });
+  const chainEmbers = createEmberField({ count: 140, spreadX: 18, spreadY: 12, spreadZ: 24, color: '#FFF0B8' });
   chainsWorld.add(chainEmbers);
 
-  // 9 radiating colossal iron chains stretching up to angelic shafts of light!
-  const ironMat = createPaintedMaterial('paintedMetal', { color: '#3E2B22', roughness: 0.45 });
-  const linkGeo = new THREE.TorusGeometry(0.22, 0.078, 16, 28);
-  const chainGroups = [];
+  // 13 tight symmetrical parabolic iron chains converging to the fiery horizon!
+  const ironMat = createPaintedMaterial('paintedMetal', { color: '#4A3122', roughness: 0.42 });
+  const linkGeo = new THREE.TorusGeometry(0.125, 0.044, 12, 22);
+  const chainStrands = 13;
+  const linksPerStrand = 36;
+  const totalLinks = chainStrands * linksPerStrand;
+  const chainInst = new THREE.InstancedMesh(linkGeo, ironMat, totalLinks);
+  chainsWorld.add(chainInst);
 
-  for (let c = -4; c <= 4; c++) {
-    const cg = new THREE.Group();
-    const spreadX = c * 1.15;
-    for (let k = 0; k < 18; k++) {
-      const frac = k / 17;
-      const link = new THREE.Mesh(linkGeo, ironMat);
-      link.position.set(
-        lerp(spreadX * 0.25, spreadX * 1.55, frac),
-        lerp(0.6, 7.6, frac),
-        lerp(-14.5, 2.2, frac)
-      );
-      link.rotation.y = k % 2 === 0 ? 0.2 : Math.PI * 0.5;
-      link.rotation.x = 0.4;
-      cg.add(link);
-    }
-    // Glowing angelic light beam pulling the top of each chain
-    const angelBeam = createVolumetricShaft({ width: 0.75, height: 5.5, color: '#FFF4C8', opacity: 0.35, motes: 8 });
-    angelBeam.position.set(spreadX * 1.55, 8.8, 2.2);
-    cg.add(angelBeam);
+  // Bright vertical angelic light pillars at the top end of every chain strand!
+  const angelPillars = [];
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: '#FFF8D6',
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const orbMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF' });
 
-    chainsWorld.add(cg);
-    chainGroups.push({ cg, angelBeam, idx: c });
+  for (let s = 0; s < chainStrands; s++) {
+    const u = s - (chainStrands - 1) * 0.5; // -6..+6
+    const topX = u * 1.45;
+    const topY = 8.4 - Math.abs(u) * 0.25;
+    const topZ = 3.2 - Math.abs(u) * 0.45;
+
+    const pillar = new THREE.Group();
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 9.0, 14), beamMat);
+    beam.position.set(topX, topY + 4.5, topZ);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), orbMat);
+    orb.position.set(topX, topY, topZ);
+    pillar.add(beam, orb);
+    chainsWorld.add(pillar);
+    angelPillars.push({ u, topX, topY, topZ, pillar });
   }
+
+  function updateChains(t) {
+    let idx = 0;
+    for (let s = 0; s < chainStrands; s++) {
+      const { u, topX, topY, topZ } = angelPillars[s];
+      const botX = u * 0.45;
+      const botY = 0.6;
+      const botZ = -24.0;
+      const tug = Math.sin(t * 2.6 + s * 0.7) * 0.12;
+
+      for (let k = 0; k < linksPerStrand; k++) {
+        const f = k / (linksPerStrand - 1);
+        // Smooth parabolic sag!
+        const sag = -Math.sin(f * Math.PI) * 1.35 + tug * Math.sin(f * Math.PI);
+        const x = lerp(botX, topX, f);
+        const y = lerp(botY, topY, f * f * 0.4 + f * 0.6) + sag;
+        const z = lerp(botZ, topZ, f);
+        dummy.position.set(x, y, z);
+        dummy.rotation.set(0.35, k % 2 === 0 ? 0.15 : Math.PI * 0.5, u * 0.04);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        chainInst.setMatrixAt(idx++, dummy.matrix);
+      }
+    }
+    chainInst.instanceMatrix.needsUpdate = true;
+  }
+  updateChains(0);
 
   scene.add(chainsWorld);
 
   // =========================================================================
-  // WORLD 3: INDONESIAN WORLD FLASHBACKS & HOPEFUL MOSQUE ENDING (world)
+  // WORLD 3: BRIGHT INDONESIAN WORLD (4 Flashbacks + Radiant Mosque Ending)
   // =========================================================================
   const worldScene = new THREE.Group();
 
   const worldSky = new THREE.Mesh(
-    new THREE.PlaneGeometry(54, 28),
+    new THREE.PlaneGeometry(70, 36),
     new THREE.MeshBasicMaterial({ map: createSkyTexture('golden'), depthWrite: false })
   );
-  worldSky.position.set(0, 10, -18);
+  worldSky.position.set(0, 12, -22);
   worldScene.add(worldSky);
 
   const wGrass = new THREE.Mesh(
-    new THREE.PlaneGeometry(50, 50),
-    createPaintedMaterial('grass', { color: '#5AA83C', repeat: [10, 10] })
+    new THREE.PlaneGeometry(70, 70),
+    createPaintedMaterial('grass', { color: '#5EB840', repeat: [12, 12] })
   );
   wGrass.rotation.x = -Math.PI / 2;
   wGrass.receiveShadow = true;
   worldScene.add(wGrass);
 
-  const road = makePaintedBox(44, 0.08, 3.2, createPaintedMaterial('asphalt', { color: '#585A60', repeat: [10, 1] }), false);
-  road.position.set(0, 0.04, 1.4);
+  const road = makePaintedBox(50, 0.08, 3.6, createPaintedMaterial('asphalt', { color: '#5C5F66', repeat: [10, 1] }), false);
+  road.position.set(0, 0.04, 1.6);
   worldScene.add(road);
 
-  const sidewalk = makePaintedBox(44, 0.14, 1.5, createPaintedMaterial('stone', { color: '#D8D2C5', repeat: [12, 1] }), true);
+  const sidewalk = makePaintedBox(50, 0.14, 1.6, createPaintedMaterial('stone', { color: '#E2DDD2', repeat: [12, 1] }), true);
   sidewalk.position.set(0, 0.07, -0.8);
   worldScene.add(sidewalk);
 
-  // Indonesian Masjid Al-Ikhlas
+  // Indonesian Masjid Al-Ikhlas with radiant glowing doorway
   const masjid = new THREE.Group();
-  const mWallMat = createPaintedMaterial('plaster', { color: '#F5EFE2' });
-  const mGreenMat = createPaintedMaterial('plaster', { color: '#1F7A42' });
-  const mGoldMat = new THREE.MeshStandardMaterial({ color: '#E8BA3C', metalness: 0.45, roughness: 0.35 });
+  const mWallMat = createPaintedMaterial('plaster', { color: '#F8F4EA' });
+  const mGreenMat = createPaintedMaterial('plaster', { color: '#1E7E45' });
+  const mGoldMat = new THREE.MeshStandardMaterial({ color: '#F0C040', metalness: 0.5, roughness: 0.3 });
 
-  const mBody = makePaintedBox(6.4, 3.8, 4.2, mWallMat, true);
-  mBody.position.set(0, 1.9, -4.6);
-  const mRoof = makePaintedBox(7.0, 0.36, 4.8, mGreenMat, true);
-  mRoof.position.set(0, 3.95, -4.6);
-  const mDome = new THREE.Mesh(new THREE.SphereGeometry(1.65, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), mGreenMat);
-  mDome.position.set(0, 4.1, -4.6);
-  const mSign = makePaintedBox(3.4, 0.68, 0.12, new THREE.MeshStandardMaterial({ map: createMasjidSignTexture() }), true);
-  mSign.position.set(0, 3.5, -2.42);
+  const mBody = makePaintedBox(7.2, 4.2, 4.6, mWallMat, true);
+  mBody.position.set(0, 2.1, -4.8);
+  const mRoof = makePaintedBox(7.8, 0.4, 5.2, mGreenMat, true);
+  mRoof.position.set(0, 4.35, -4.8);
+  const mDome = new THREE.Mesh(new THREE.SphereGeometry(1.85, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), mGreenMat);
+  mDome.position.set(0, 4.5, -4.8);
+  const mSign = makePaintedBox(3.6, 0.72, 0.12, new THREE.MeshStandardMaterial({ map: createMasjidSignTexture() }), true);
+  mSign.position.set(0, 3.8, -2.42);
   masjid.add(mBody, mRoof, mDome, mSign);
 
-  // Pillars + radiant open golden-arched doorway
-  for (const px of [-2.4, -1.0, 1.0, 2.4]) {
-    const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 3.6, 12), mWallMat);
-    pil.position.set(px, 1.8, -2.55);
+  for (const px of [-2.8, -1.2, 1.2, 2.8]) {
+    const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 4.0, 18), mWallMat);
+    pil.position.set(px, 2.0, -2.55);
     pil.castShadow = true;
     masjid.add(pil);
   }
-  const doorArch = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.09, 10, 24, Math.PI), mGoldMat);
-  doorArch.position.set(0, 1.85, -2.45);
+  const doorArch = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.11, 14, 28, Math.PI), mGoldMat);
+  doorArch.position.set(0, 2.1, -2.44);
   const doorLight = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.45, 2.35),
-    new THREE.MeshBasicMaterial({ color: '#FFFBE6' })
+    new THREE.PlaneGeometry(1.85, 2.85),
+    new THREE.MeshBasicMaterial({ color: '#FFFFFF' })
   );
-  doorLight.position.set(0, 1.18, -2.47);
-  masjid.add(doorArch, doorLight);
-
-  const masjidShaft = createVolumetricShaft({ width: 2.8, height: 6.5, color: '#FFF3C4', opacity: 0.25 });
-  masjidShaft.position.set(0, 2.6, -1.5);
-  masjid.add(masjidShaft);
+  doorLight.position.set(0, 1.42, -2.46);
+  const doorHalo = createVolumetricShaft({ width: 3.4, height: 6.5, color: '#FFF6D0', opacity: 0.34 });
+  doorHalo.position.set(0, 2.5, -1.6);
+  masjid.add(doorArch, doorLight, doorHalo);
   worldScene.add(masjid);
 
-  // Warung Kopi counter (for s11_fb_gossip)
+  // Warung Kopi (s11_fb_gossip)
   const warung = new THREE.Group();
-  const woodMat = createPaintedMaterial('woodPlank', { color: '#7D512D' });
-  const wCounter = makePaintedBox(3.4, 1.0, 0.85, woodMat, true);
+  const woodMat = createPaintedMaterial('woodPlank', { color: '#82542E' });
+  const wCounter = makePaintedBox(3.6, 1.0, 0.85, woodMat, true);
   wCounter.position.set(0, 0.5, 0);
-  const wRoof = makePaintedBox(3.8, 0.18, 1.6, createPaintedMaterial('brick', { color: '#2B5B84' }), true);
-  wRoof.position.set(0, 2.75, -0.1);
-  const cup1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.16, 10), createPaintedMaterial('plaster', { color: '#F2E8D5' }));
+  const wRoof = makePaintedBox(4.0, 0.2, 1.7, createPaintedMaterial('brick', { color: '#2B5B84' }), true);
+  wRoof.position.set(0, 2.8, -0.1);
+  const cup1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.16, 14), createPaintedMaterial('plaster', { color: '#F2E8D5' }));
   cup1.position.set(-0.55, 1.08, 0.05);
   const cup2 = cup1.clone();
   cup2.position.set(0.55, 1.08, 0.05);
-  const snack = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.12, 12), createPaintedMaterial('plaster', { color: '#E8B84B' }));
+  const snack = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.12, 16), createPaintedMaterial('plaster', { color: '#E8B84B' }));
   snack.position.set(0, 1.06, 0.05);
   warung.add(wCounter, wRoof, cup1, cup2, snack);
   warung.position.set(0, 0, -0.5);
   worldScene.add(warung);
 
-  // Beggar's bowl prop (for s10_fb_no_charity)
   const beggarBowl = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.1, 0.14, 12),
+    new THREE.CylinderGeometry(0.18, 0.1, 0.14, 16),
     createPaintedMaterial('paintedMetal', { color: '#8C8E94' })
   );
   worldScene.add(beggarBowl);
 
-  // Cast in World Scene
   const wHero = createCastMember('suami', 'kasual');
   const wAyah = createCastMember('ayah', 'kokoPutih');
   const wBeggar = createCastMember('teman2', 'kokoZaitun');
@@ -522,70 +609,90 @@ export function buildStoryWorlds(scene) {
   scene.add(worldScene);
 
   // =========================================================================
-  // WORLD 4: GOLDEN PALACE FEAST -> DESATURATED ASH GRAY (palace)
+  // WORLD 4: WIDE REGAL BANQUET PALACE -> DESATURATED ASH GRAY (s13 & s14)
   // =========================================================================
   const palaceWorld = new THREE.Group();
 
-  const pFloorGold = createPaintedMaterial('stone', { color: '#E8D2A6', repeat: [6, 6] });
-  const pFloorGray = createPaintedMaterial('stone', { color: '#787672', repeat: [6, 6] });
-  const pFloor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), pFloorGold);
+  const pFloorGold = createCheckeredMarbleMaterial(false);
+  const pFloorGray = createCheckeredMarbleMaterial(true);
+  const pFloor = new THREE.Mesh(new THREE.PlaneGeometry(28, 28), pFloorGold);
   pFloor.rotation.x = -Math.PI / 2;
   pFloor.receiveShadow = true;
   palaceWorld.add(pFloor);
 
-  const pWallGold = createPaintedMaterial('plaster', { color: '#F0DFB8' });
+  const pWallGold = createPaintedMaterial('plaster', { color: '#F2E0B6' });
   const pWallGray = createPaintedMaterial('plaster', { color: '#6E6C68' });
-  const pBackWall = makePaintedBox(14, 7.5, 0.5, pWallGold, false);
-  pBackWall.position.set(0, 3.75, -4.5);
+  const pBackWall = makePaintedBox(18, 9.0, 0.5, pWallGold, false);
+  pBackWall.position.set(0, 4.5, -5.2);
   palaceWorld.add(pBackWall);
 
-  const carpetGold = createPaintedMaterial('fabric', { color: '#B82828' });
+  // 3 tall sunlit arched palace windows (exact reference look!)
+  const winGlowGold = new THREE.MeshBasicMaterial({ color: '#FFF6D4' });
+  const winGlowGray = new THREE.MeshBasicMaterial({ color: '#A5A4A0' });
+  const winArchGold = createPaintedMaterial('plaster', { color: '#E0B243' });
+  const winArchGray = createPaintedMaterial('stone', { color: '#5C5A57' });
+  const palaceWindows = [];
+  for (const wx of [-3.4, 0, 3.4]) {
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 4.4), winGlowGold);
+    pane.position.set(wx, 4.4, -4.9);
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.12, 12, 24, Math.PI), winArchGold);
+    arch.position.set(wx, 6.55, -4.85);
+    palaceWorld.add(pane, arch);
+    palaceWindows.push({ pane, arch });
+  }
+
+  const carpetGold = createPaintedMaterial('fabric', { color: '#C42626' });
   const carpetGray = createPaintedMaterial('fabric', { color: '#585654' });
-  const carpet = makePaintedBox(2.8, 0.04, 10, carpetGold, false);
-  carpet.position.set(0, 0.02, 0.5);
+  const carpet = makePaintedBox(3.4, 0.04, 12, carpetGold, false);
+  carpet.position.set(0, 0.02, 0.8);
   palaceWorld.add(carpet);
 
-  const tableGold = createPaintedMaterial('woodPlank', { color: '#8F5A2B' });
+  const tableGold = createPaintedMaterial('woodPlank', { color: '#945B2A' });
   const tableGray = createPaintedMaterial('stone', { color: '#5E5C58' });
-  const feastTable = makePaintedBox(3.6, 0.92, 1.15, tableGold, true);
-  feastTable.position.set(0, 0.46, 0.15);
+  const feastTable = makePaintedBox(5.2, 0.95, 1.35, tableGold, true);
+  feastTable.position.set(0, 0.475, 0.2);
   palaceWorld.add(feastTable);
 
-  const throneGold = createPaintedMaterial('plaster', { color: '#D9A434' });
+  const throneGold = createPaintedMaterial('plaster', { color: '#E0AC34' });
   const throneGray = createPaintedMaterial('stone', { color: '#63615E' });
-  const throneBack = makePaintedBox(1.4, 2.3, 0.25, throneGold, true);
-  throneBack.position.set(0, 1.25, -1.15);
+  const throneBack = makePaintedBox(1.65, 2.9, 0.28, throneGold, true);
+  throneBack.position.set(0, 1.5, -1.35);
   palaceWorld.add(throneBack);
 
-  // Feast platters (colorful fruits/feast -> dull gray rocks after fire dip!)
-  const foodColors = ['#E64B35', '#F2C14E', '#57B847', '#9B5DE5', '#F48C06'];
+  // 7 colorful feast platters + golden goblets -> dull gray rocks after fire dip!
+  const foodColors = ['#E64B35', '#F2C14E', '#57B847', '#FFF0C2', '#9B5DE5', '#F48C06', '#E85D75'];
   const foodGoldMats = foodColors.map((c) => createPaintedMaterial('plaster', { color: c }));
   const foodGrayMat = createPaintedMaterial('stone', { color: '#696865' });
   const foodMeshes = [];
-  for (let i = 0; i < 5; i++) {
-    const fx = (i - 2) * 0.68;
-    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), foodGoldMats[i]);
-    dish.scale.set(1.15, 0.68, 1.0);
-    dish.position.set(fx, 1.05, 0.15);
+  for (let i = 0; i < 7; i++) {
+    const fx = (i - 3) * 0.7;
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 14), foodGoldMats[i]);
+    dish.scale.set(1.2, 0.65, 1.0);
+    dish.position.set(fx, 1.08, 0.25);
     palaceWorld.add(dish);
     foodMeshes.push({ mesh: dish, goldMat: foodGoldMats[i] });
   }
 
-  // Falling dark ash particles (visible in s14 gray state)
-  const ashField = createEmberField({ count: 70, spreadX: 6, spreadY: 5, spreadZ: 6, color: '#33312E', size: 0.07 });
+  const ashField = createEmberField({ count: 80, spreadX: 8, spreadY: 6, spreadZ: 8, color: '#33312E', size: 0.07 });
   palaceWorld.add(ashField);
 
+  // Wealthy man + 2 flanking Chibi attendants (wide regal composition!)
   const richMan = createCastMember('ayah', 'kokoPutih');
-  richMan.group.position.set(0, 0.1, -0.65);
-  palaceWorld.add(richMan.group);
+  const attendL = createCastMember('teman1', 'kokoZaitun');
+  const attendR = createCastMember('teman2', 'kokoSlate');
+  richMan.group.position.set(0, 0.2, -0.78);
+  attendL.group.position.set(-1.95, 0.1, -0.85);
+  attendR.group.position.set(1.95, 0.1, -0.85);
+  palaceWorld.add(richMan.group, attendL.group, attendR.group);
 
   scene.add(palaceWorld);
 
   // =========================================================================
-  // FRAME UPDATE DIRECTOR (16 Cinematic 1-of-1 Shots)
+  // FRAME UPDATE DIRECTOR (Colossal 1-of-1 Reference Framing!)
   // =========================================================================
   function update(t, shot, camera) {
     const p = shot.progress;
+    const e = easeInOutCubic(p);
 
     jahanamWorld.visible = shot.scene === 'jahanam';
     chainsWorld.visible = shot.scene === 'chains';
@@ -594,7 +701,7 @@ export function buildStoryWorlds(scene) {
 
     const shakeIntensity =
       shot.shakeAt != null && Math.abs(t - shot.shakeAt) < 0.5
-        ? (1 - Math.abs(t - shot.shakeAt) / 0.5) * 0.15
+        ? (1 - Math.abs(t - shot.shakeAt) / 0.5) * 0.14
         : 0;
 
     if (jahanamWorld.visible) {
@@ -604,15 +711,14 @@ export function buildStoryWorlds(scene) {
     if (chainsWorld.visible) {
       chainFire.userData.update(t);
       chainEmbers.userData.update(t);
+      updateChains(t);
     }
 
-    // Default prop visibility
     campfire.visible = false;
     heroJahanam.group.visible = false;
     sideIstri.group.visible = false;
     sideTeman.group.visible = false;
     sideIbu.group.visible = false;
-    sideAyah.group.visible = false;
     crowdMass.visible = true;
 
     masjid.visible = true;
@@ -623,200 +729,162 @@ export function buildStoryWorlds(scene) {
     wBeggar.group.visible = false;
     wFriend.group.visible = false;
 
-    // -----------------------------------------------------------------------
-    // SHOT-BY-SHOT TRUE 1-OF-1 CINEMATIC CAMERA CHOREOGRAPHY
-    // -----------------------------------------------------------------------
-    const e = easeInOutCubic(p);
+    const setAllGates = (openAmt) => {
+      for (const gp of allGatePivots) {
+        gp.pivL.rotation.y = -openAmt * 1.48;
+        gp.pivR.rotation.y = openAmt * 1.48;
+      }
+      for (const gl of allGateGlows) {
+        gl.visible = openAmt > 0.01;
+      }
+    };
 
     if (shot.id === 's01_gate_intro') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      gatePivotL.rotation.y = 0;
-      gatePivotR.rotation.y = 0;
-      sideGateGlows.forEach((s) => (s.visible = false));
+      setAllGates(0);
+      allGateGlows[3].visible = true; // thin golden seam on center gate
 
-      // Sweeping crane swoop DOWN over the crowd toward the colossal lava-cracked gate
+      // EPIC WIDE ESTABLISHING SHOT: Hundreds of tiny humans beneath the towering 7-gate fortress & roaring sky!
       setCinematicCam(
         camera,
-        [lerp(-0.9, 0.0, e), lerp(5.8, 2.35, e), lerp(7.8, -1.6, e)],
-        [0, lerp(2.2, 3.25, e), -11.5],
-        { fov: lerp(50, 40, e), shake: shakeIntensity, t }
+        [0, lerp(6.5, 4.2, e), lerp(16.0, 2.0, e)],
+        [0, lerp(5.5, 5.2, e), -24.0],
+        { fov: lerp(54, 46, e), shake: shakeIntensity, t }
       );
     } else if (shot.id === 's02_hear_roar') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      gatePivotL.rotation.y = 0;
-      gatePivotR.rotation.y = 0;
+      setAllGates(0);
 
       heroJahanam.group.visible = true;
       sideIstri.group.visible = true;
       sideTeman.group.visible = true;
       sideIbu.group.visible = true;
-
-      heroJahanam.group.position.set(0, 0, 1.2);
+      heroJahanam.group.position.set(0, 0, 8.2);
       heroJahanam.group.rotation.y = 0;
-      sideIstri.group.position.set(-1.05, 0, 1.0);
-      sideIstri.group.rotation.y = 0.25;
-      sideTeman.group.position.set(1.05, 0, 1.0);
-      sideTeman.group.rotation.y = -0.25;
-      sideIbu.group.position.set(-0.6, 0, 0.2);
+      sideIstri.group.position.set(-1.05, 0, 8.0);
+      sideIstri.group.rotation.y = 0.2;
+      sideTeman.group.position.set(1.05, 0, 8.0);
+      sideTeman.group.rotation.y = -0.2;
+      sideIbu.group.position.set(-0.6, 0, 7.2);
       sideIbu.group.rotation.y = 0;
 
       const shocked = p > 0.3;
-      const tremble = shocked ? Math.sin(t * 14) * 0.014 : 0;
-      heroJahanam.group.position.x = tremble;
-
       poseFull3D(heroJahanam, { expression: shocked ? 'surprised' : 'worried', emote: shocked ? 'sweat' : null }, t);
       poseFull3D(sideIstri, { expression: shocked ? 'surprised' : 'worried' }, t + 0.3);
       poseFull3D(sideTeman, { expression: shocked ? 'surprised' : 'worried' }, t + 0.6);
       poseFull3D(sideIbu, { expression: 'worried' }, t + 0.9);
 
-      // Continuous sweeping dolly-zoom arc from 3/4 side to dramatic tight front (no hard cut!)
-      const angle = lerp(-0.52, 0.12, e);
-      const rad = lerp(4.9, 2.95, e);
+      const angle = lerp(-0.45, 0.12, e);
+      const rad = lerp(4.8, 3.0, e);
       setCinematicCam(
         camera,
-        [Math.sin(angle) * rad, lerp(1.65, 1.18, e), 1.2 + Math.cos(angle) * rad],
-        [0, lerp(1.05, 1.12, e), 1.0],
-        { fov: lerp(45, 34, e), shake: shakeIntensity, t }
+        [Math.sin(angle) * rad, lerp(1.55, 1.18, e), 8.2 + Math.cos(angle) * rad],
+        [0, 1.08, 8.0],
+        { fov: lerp(44, 34, e), shake: shakeIntensity, t }
       );
     } else if (shot.id === 's03_chains') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      for (const ch of chainGroups) {
-        ch.cg.position.y = Math.sin(t * 2.8 + ch.idx) * 0.12;
-        ch.angelBeam.userData.update(t);
-      }
 
-      // Vertigo soaring fly-through rising between the colossal iron chains toward the light
+      // Symmetrical soaring perspective down the center of the 13 curved chains & angelic light pillars!
       setCinematicCam(
         camera,
-        [lerp(-1.1, 0.85, e), lerp(1.1, 5.2, e), lerp(5.8, 1.1, e)],
-        [lerp(0.2, -0.1, e), lerp(2.6, 6.2, e), -6.5],
-        { fov: lerp(52, 46, e), shake: shakeIntensity, t }
+        [lerp(-0.5, 0.5, e), lerp(2.2, 5.2, e), lerp(9.5, 3.8, e)],
+        [0, lerp(4.8, 6.6, e), -14.0],
+        { fov: lerp(54, 48, e), shake: shakeIntensity, t }
       );
     } else if (shot.id === 's04_campfire') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
+      setAllGates(0);
       campfire.visible = true;
-      const flick = 0.92 + Math.sin(t * 5.5) * 0.08;
-      campFlameOut.scale.set(1, flick, 1);
-      campFlameIn.scale.set(1, flick * 1.06, 1);
+      const flick = 0.92 + Math.sin(t * 5.2) * 0.08;
+      campFlameOut.scale.set(1, 2.2 * flick, 1);
+      campFlameIn.scale.set(1, 2.0 * flick, 1);
 
-      // Signature foreground-to-monument crane reveal: macro campfire -> swoop up to towering Jahanam wall
+      // Macro campfire in foreground -> sweeping crane rise revealing the ENTIRE 7-gate fiery fortress behind!
       setCinematicCam(
         camera,
-        [lerp(-0.35, 0.95, e), lerp(0.72, 3.25, e), lerp(2.55, 5.6, e)],
-        [0, lerp(0.45, 4.3, e), lerp(1.1, -11.5, e)],
-        { fov: lerp(38, 48, e), t }
+        [lerp(-0.25, 0.85, e), lerp(0.85, 4.8, e), lerp(10.6, 15.5, e)],
+        [0, lerp(0.6, 6.2, e), lerp(7.8, -24.0, e)],
+        { fov: lerp(42, 52, e), t }
       );
     } else if (shot.id === 's05_driven_groups') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      heroJahanam.group.visible = true;
-      sideIstri.group.visible = true;
-      sideTeman.group.visible = true;
+      const openK = smoothstep(0.28, 0.92, p);
+      setAllGates(openK);
 
-      const openK = smoothstep(0.32, 0.92, p);
-      gatePivotL.rotation.y = -openK * 1.48;
-      gatePivotR.rotation.y = openK * 1.48;
-      sideGateGlows.forEach((s) => (s.visible = openK > 0.12));
-
-      const walkZ = lerp(3.2, -1.2, p);
-      const bounce = Math.abs(Math.sin(t * 5.2)) * 0.055;
-      heroJahanam.group.position.set(0, bounce, walkZ);
-      heroJahanam.group.rotation.y = Math.PI;
-      sideIstri.group.position.set(-0.95, bounce, walkZ + 0.3);
-      sideIstri.group.rotation.y = Math.PI;
-      sideTeman.group.position.set(0.95, bounce, walkZ + 0.2);
-      sideTeman.group.rotation.y = Math.PI;
-
-      poseFull3D(heroJahanam, walkPose(t, 5.2, 'worried', { slouch: 0.4 }), t);
-      poseFull3D(sideIstri, walkPose(t + 0.4, 5.2, 'worried', { slouch: 0.35 }), t);
-      poseFull3D(sideTeman, walkPose(t + 0.8, 5.2, 'worried', { slouch: 0.4 }), t);
-
-      // Continuous sweeping drone rise over the marching crowd as all 7 gates swing open!
+      // Epic wide high-angle reveal of ALL 7 GATES swinging open simultaneously over the crowd!
       setCinematicCam(
         camera,
-        [lerp(-1.2, 0.6, e), lerp(1.6, 5.2, e), lerp(walkZ + 3.6, 5.8, e)],
-        [0, lerp(1.1, 3.0, e), lerp(walkZ - 1.5, -11.5, e)],
-        { fov: lerp(42, 50, e), shake: shakeIntensity, t }
+        [lerp(-1.5, 1.2, e), lerp(5.2, 8.8, e), lerp(14.5, 19.5, e)],
+        [0, lerp(4.2, 5.4, e), -24.0],
+        { fov: lerp(50, 56, e), shake: shakeIntensity, t }
       );
     } else if (shot.id === 's06_guards_ask') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      gatePivotL.rotation.y = -1.48;
-      gatePivotR.rotation.y = 1.48;
-      sideGateGlows.forEach((s) => (s.visible = true));
+      setAllGates(1.0);
 
       heroJahanam.group.visible = true;
       sideIstri.group.visible = true;
       sideTeman.group.visible = true;
-      heroJahanam.group.position.set(0, 0, 1.0);
+      heroJahanam.group.position.set(0, 0, 8.0);
       heroJahanam.group.rotation.y = 0;
-      sideIstri.group.position.set(-0.95, 0, 0.8);
+      sideIstri.group.position.set(-0.95, 0, 7.8);
       sideIstri.group.rotation.y = 0.2;
-      sideTeman.group.position.set(0.95, 0, 0.8);
+      sideTeman.group.position.set(0.95, 0, 7.8);
       sideTeman.group.rotation.y = -0.2;
 
       poseFull3D(heroJahanam, { expression: 'surprised', lookY: -0.35, emote: 'sweat' }, t);
       poseFull3D(sideIstri, { expression: 'surprised', lookY: -0.35 }, t + 0.3);
       poseFull3D(sideTeman, { expression: 'worried', lookY: -0.35 }, t + 0.6);
 
-      // Smooth grand low-angle orbital sweep looking up at the terrified upturned faces
-      const ang = lerp(-0.42, 0.42, e);
-      const rad = lerp(4.6, 3.1, e);
+      const ang = lerp(-0.38, 0.38, e);
+      const rad = lerp(4.5, 3.0, e);
       setCinematicCam(
         camera,
-        [Math.sin(ang) * rad, lerp(0.95, 1.35, e), 1.0 + Math.cos(ang) * rad],
-        [0, lerp(1.15, 1.05, e), 0.9],
+        [Math.sin(ang) * rad, lerp(0.95, 1.32, e), 8.0 + Math.cos(ang) * rad],
+        [0, 1.1, 7.9],
         { fov: lerp(44, 36, e), shake: shakeIntensity, t }
       );
     } else if (shot.id === 's07_admit_deny') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      gatePivotL.rotation.y = -1.48;
-      gatePivotR.rotation.y = 1.48;
-
+      setAllGates(1.0);
       heroJahanam.group.visible = true;
       sideIstri.group.visible = true;
-      heroJahanam.group.position.set(0, 0, 1.0);
+      heroJahanam.group.position.set(0, 0, 8.0);
       heroJahanam.group.rotation.y = 0;
-      sideIstri.group.position.set(1.05, 0, 0.75);
+      sideIstri.group.position.set(1.05, 0, 7.75);
       sideIstri.group.rotation.y = -0.2;
 
-      poseFull3D(
-        heroJahanam,
-        { expression: 'crying', armAction: 'stressHead', slouch: 0.65, emote: 'storm' },
-        t
-      );
+      poseFull3D(heroJahanam, { expression: 'crying', armAction: 'stressHead', slouch: 0.65, emote: 'storm' }, t);
       poseFull3D(sideIstri, { expression: 'worried', slouch: 0.5 }, t + 0.4);
 
-      // Intimate telephoto slow push-in (fov 34) with gentle organic drift
       setCinematicCam(
         camera,
-        [lerp(0.28, -0.1, e), lerp(1.28, 1.08, e), lerp(3.45, 2.35, e)],
-        [0, 1.02, 1.0],
-        { fov: lerp(38, 33, e), drift: 0.025, t }
+        [lerp(0.25, -0.08, e), lerp(1.25, 1.08, e), lerp(11.4, 10.3, e)],
+        [0, 1.02, 8.0],
+        { fov: lerp(38, 33, e), drift: 0.02, t }
       );
     } else if (shot.id === 's08_who_dwellers') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
-      gatePivotL.rotation.y = -1.48;
-      gatePivotR.rotation.y = 1.48;
+      setAllGates(1.0);
       heroJahanam.group.visible = true;
-      heroJahanam.group.position.set(0, 0, 1.0);
+      heroJahanam.group.position.set(0, 0, 8.0);
       heroJahanam.group.rotation.y = 0;
       poseFull3D(heroJahanam, { expression: 'worried', slouch: 0.35 }, t);
 
-      // Dramatic orbital sweep backlit by the blazing open gate
-      const ang = lerp(-0.15, 0.62, e);
-      const rad = lerp(3.8, 2.55, e);
+      const ang = lerp(-0.15, 0.58, e);
+      const rad = lerp(3.7, 2.55, e);
       setCinematicCam(
         camera,
-        [Math.sin(ang) * rad, lerp(1.38, 1.15, e), 1.0 + Math.cos(ang) * rad],
-        [0, 1.05, 1.0],
+        [Math.sin(ang) * rad, lerp(1.35, 1.15, e), 8.0 + Math.cos(ang) * rad],
+        [0, 1.05, 8.0],
         { fov: lerp(42, 36, e), t }
       );
     } else if (shot.id === 's09_fb_no_shalat') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
-      masjidShaft.userData.update(t);
-
+      doorHalo.userData.update(t);
       wHero.group.visible = true;
       wAyah.group.visible = true;
-
       wAyah.group.position.set(lerp(-0.6, -0.2, p), 0.14, lerp(-0.8, -2.0, p));
       wAyah.group.rotation.y = Math.PI * 0.92;
       wHero.group.position.set(lerp(0.65, 1.15, p), 0.14, -0.4);
@@ -825,10 +893,9 @@ export function buildStoryWorlds(scene) {
       poseFull3D(wAyah, walkPose(t, 5.2, 'warmSmile'), t);
       poseFull3D(wHero, { expression: 'tired', armAction: 'thinkingChin', slouch: 0.25 }, t);
 
-      // Smooth crane-down gliding onto Masjid Al-Ikhlas & lazy hero
       setCinematicCam(
         camera,
-        [lerp(-0.6, 0.7, e), lerp(2.8, 1.45, e), lerp(5.4, 3.8, e)],
+        [lerp(-0.6, 0.7, e), lerp(2.8, 1.45, e), lerp(5.6, 3.9, e)],
         [lerp(-0.1, 0.55, e), lerp(1.6, 1.05, e), -1.2],
         { fov: lerp(46, 40, e), shake: shakeIntensity, t }
       );
@@ -837,19 +904,15 @@ export function buildStoryWorlds(scene) {
       wHero.group.visible = true;
       wBeggar.group.visible = true;
       beggarBowl.visible = true;
-
       wBeggar.group.position.set(-0.45, -0.25, -0.65);
       wBeggar.group.rotation.y = 0.35;
       beggarBowl.position.set(-0.1, 0.45, -0.42);
-
       const hx = lerp(1.35, -1.25, p);
       wHero.group.position.set(hx, 0.14 + Math.abs(Math.sin(t * 5.8)) * 0.055, -0.1);
       wHero.group.rotation.y = -Math.PI * 0.45;
-
       poseFull3D(wBeggar, { expression: 'worried', armAction: 'holdForward', slouch: 0.4 }, t);
       poseFull3D(wHero, walkPose(t, 5.8, 'determined'), t);
 
-      // Low-angle empathetic tracking push toward the sitting beggar
       setCinematicCam(
         camera,
         [lerp(0.6, -0.45, e), lerp(1.15, 0.95, e), lerp(4.0, 2.85, e)],
@@ -862,12 +925,10 @@ export function buildStoryWorlds(scene) {
       warung.visible = true;
       wHero.group.visible = true;
       wFriend.group.visible = true;
-
       wHero.group.position.set(-0.62, 0.1, -1.0);
       wHero.group.rotation.y = 0.35;
       wFriend.group.position.set(0.62, 0.1, -1.0);
       wFriend.group.rotation.y = -0.35;
-
       poseFull3D(wHero, { expression: 'happy', bodyTilt: Math.sin(t * 4.5) * 0.07, armAction: 'wave' }, t);
       poseFull3D(wFriend, { expression: 'happy', bodyTilt: -Math.sin(t * 4.5) * 0.07, armAction: 'holdForward' }, t + 0.4);
 
@@ -882,12 +943,10 @@ export function buildStoryWorlds(scene) {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
       wAyah.group.visible = true;
       wHero.group.visible = true;
-
       wAyah.group.position.set(-0.72, 0.14, -0.5);
       wAyah.group.rotation.y = 0.65;
       wHero.group.position.set(0.72, 0.14, -0.5);
       wHero.group.rotation.y = -0.65;
-
       poseFull3D(wAyah, { expression: 'worried', armAction: 'pointWarn' }, t);
       poseFull3D(wHero, { expression: 'smirk', lookX: Math.sin(t * 5.2) * 0.42, bodyTilt: -0.08 }, t);
 
@@ -905,20 +964,24 @@ export function buildStoryWorlds(scene) {
       feastTable.material = tableGold;
       throneBack.material = throneGold;
       foodMeshes.forEach((f) => (f.mesh.material = f.goldMat));
+      palaceWindows.forEach((w) => {
+        w.pane.material = winGlowGold;
+        w.arch.material = winArchGold;
+      });
       ashField.visible = false;
 
-      richMan.group.position.set(0, 0.1, -0.65);
+      richMan.group.position.set(0, 0.2, -0.78);
       richMan.group.rotation.y = 0;
       poseFull3D(richMan, { expression: 'happy', armAction: 'wave', emote: 'heart' }, t);
+      poseFull3D(attendL, { expression: 'warmSmile' }, t + 0.4);
+      poseFull3D(attendR, { expression: 'warmSmile' }, t + 0.8);
 
-      // Regal gliding arc around the golden banquet hall
-      const ang = lerp(-0.32, 0.22, e);
-      const rad = lerp(4.7, 3.25, e);
+      // WIDE REGAL PALACE SHOT: 3 sunlit arched windows + checkered marble + red carpet + full feast table!
       setCinematicCam(
         camera,
-        [Math.sin(ang) * rad, lerp(1.95, 1.42, e), -0.3 + Math.cos(ang) * rad],
-        [0, 1.05, -0.35],
-        { fov: lerp(44, 38, e), t }
+        [lerp(-0.45, 0.45, e), lerp(2.55, 2.05, e), lerp(6.8, 5.2, e)],
+        [0, 1.45, -0.5],
+        { fov: lerp(50, 44, e), t }
       );
     } else if (shot.id === 's14_fire_dip_gray') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.desaturatedGray);
@@ -928,11 +991,14 @@ export function buildStoryWorlds(scene) {
       feastTable.material = tableGray;
       throneBack.material = throneGray;
       foodMeshes.forEach((f) => (f.mesh.material = foodGrayMat));
+      palaceWindows.forEach((w) => {
+        w.pane.material = winGlowGray;
+        w.arch.material = winArchGray;
+      });
       ashField.visible = true;
       ashField.userData.update(t * 0.55);
 
-      const tremble = Math.sin(t * 14) * 0.012;
-      richMan.group.position.set(tremble, 0.08, -0.65);
+      richMan.group.position.set(Math.sin(t * 14) * 0.012, 0.16, -0.78);
       richMan.group.rotation.y = 0;
       poseFull3D(
         richMan,
@@ -944,48 +1010,45 @@ export function buildStoryWorlds(scene) {
         },
         t
       );
+      poseFull3D(attendL, { expression: 'worried', slouch: 0.4 }, t + 0.3);
+      poseFull3D(attendR, { expression: 'worried', slouch: 0.4 }, t + 0.6);
 
-      // Heavy vertigo slow-motion telephoto push-in (fov 44 -> 32)
+      // Slow heavy push-in from wide gray hall straight onto his devastated face
       setCinematicCam(
         camera,
-        [lerp(-0.18, 0.0, e), lerp(1.55, 1.2, e), lerp(3.9, 2.35, e)],
-        [0, 1.08, -0.58],
-        { fov: lerp(44, 32, e), shake: shakeIntensity, drift: 0.02, t }
+        [0, lerp(2.1, 1.32, e), lerp(5.4, 2.45, e)],
+        [0, lerp(1.3, 1.15, e), -0.75],
+        { fov: lerp(46, 33, e), shake: shakeIntensity, drift: 0.02, t }
       );
     } else if (shot.id === 's15_gate_closes') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
       crowdMass.visible = false;
-
       const closeK = smoothstep(0.08, 0.76, p);
-      gatePivotL.rotation.y = lerp(-1.42, 0, closeK);
-      gatePivotR.rotation.y = lerp(1.42, 0, closeK);
-      sideGateGlows.forEach((s) => (s.visible = closeK < 0.7));
+      setAllGates(1.0 - closeK);
+      allGateGlows[3].visible = true;
 
-      // Monumental weighted pull-back as the obsidian doors slam shut
       setCinematicCam(
         camera,
-        [0, lerp(2.2, 3.1, e), lerp(-4.2, -1.2, e)],
-        [0, 2.8, -11.5],
-        { fov: lerp(40, 48, e), shake: shakeIntensity, t }
+        [0, lerp(4.2, 5.4, e), lerp(-7.5, -1.5, e)],
+        [0, 4.8, -24.0],
+        { fov: lerp(44, 52, e), shake: shakeIntensity, t }
       );
     } else if (shot.id === 's16_mosque_hope') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.dayBright);
-      masjidShaft.userData.update(t);
-
+      doorHalo.userData.update(t);
       wHero.group.visible = true;
-      const walkK = smoothstep(0.1, 0.95, p);
+      const walkK = smoothstep(0.08, 0.95, p);
       const bounce = walkK > 0.02 ? Math.abs(Math.sin(t * 5.4)) * 0.055 : 0;
-      wHero.group.position.set(0, 0.14 + bounce, lerp(0.5, -2.0, walkK));
+      wHero.group.position.set(0, 0.14 + bounce, lerp(1.1, -2.0, walkK));
       wHero.group.rotation.y = Math.PI;
-
       poseFull3D(wHero, walkPose(t, 5.4, 'warmSmile', { emote: p > 0.55 ? 'heart' : null }), t);
 
-      // Poetic hopeful follow-cam rising gently into the sunlit golden Mosque doorway
+      // Poetic hopeful follow-cam gliding into the blinding white-gold open Mosque doorway!
       setCinematicCam(
         camera,
-        [lerp(0.65, 0.0, e), lerp(1.38, 2.15, e), lerp(4.2, 1.35, e)],
-        [0, lerp(1.15, 1.55, e), -2.5],
-        { fov: lerp(42, 46, e), t }
+        [lerp(0.55, 0.0, e), lerp(1.45, 2.2, e), lerp(4.6, 1.4, e)],
+        [0, lerp(1.3, 1.75, e), -2.5],
+        { fov: lerp(44, 48, e), t }
       );
     }
   }
