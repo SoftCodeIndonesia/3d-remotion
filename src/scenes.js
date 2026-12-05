@@ -42,56 +42,63 @@ function setCinematicCam(camera, pos, target, opts = {}) {
 }
 
 /**
- * Glowing obsidian wall with clean molten magma veins (3-pass glow, zero lag).
+ * Deep charcoal-black obsidian wall with organic sparse lightning-like golden lava cracks (zero vertical stretching!).
  */
 function createObsidianLavaMaterial() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#1E140E';
+  ctx.fillStyle = '#1D1612';
   ctx.fillRect(0, 0, 512, 512);
 
-  const veins = [];
-  for (let c = 0; c < 20; c++) {
+  // Subtle dark stone mottling
+  for (let i = 0; i < 80; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(10, 7, 5, 0.28)' : 'rgba(48, 35, 26, 0.2)';
+    ctx.fillRect((i * 73) % 512, (i * 119) % 512, 36 + (i % 34), 28 + (i % 30));
+  }
+
+  // Sparse organic branching cracks
+  const cracks = [];
+  for (let c = 0; c < 10; c++) {
     const pts = [];
-    let x = (c * 83) % 512;
-    let y = (c * 61) % 512;
+    let x = 40 + ((c * 97) % 430);
+    let y = 20 + ((c * 131) % 380);
     pts.push([x, y]);
     for (let s = 0; s < 5; s++) {
-      x += Math.sin(c * 2.1 + s * 1.6) * 34;
-      y += 28 + Math.cos(c + s) * 14;
+      x += Math.sin(c * 3.1 + s * 2.4) * 32;
+      y += 22 + Math.cos(c * 1.7 + s * 2.1) * 18;
       pts.push([x, y]);
     }
-    veins.push(pts);
+    cracks.push(pts);
   }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const drawVeins = (color, w) => {
+  const strokeCracks = (color, w) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = w;
-    for (const pts of veins) {
+    for (const pts of cracks) {
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
       ctx.stroke();
     }
   };
-  drawVeins('rgba(255, 72, 0, 0.26)', 13);
-  drawVeins('rgba(255, 118, 22, 0.72)', 4.8);
-  drawVeins('#FFE58F', 1.6);
+  strokeCracks('rgba(255, 80, 0, 0.28)', 8);
+  strokeCracks('rgba(255, 138, 28, 0.85)', 2.4);
+  strokeCracks('#FFE799', 1.0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 2);
+  tex.repeat.set(1, 1);
   return new THREE.MeshStandardMaterial({
     map: tex,
-    emissive: new THREE.Color('#FF5A10'),
+    emissive: new THREE.Color('#FF6A14'),
     emissiveMap: tex,
-    emissiveIntensity: 0.65,
-    roughness: 0.8,
+    emissiveIntensity: 0.72,
+    roughness: 0.85,
   });
 }
 
@@ -168,48 +175,80 @@ function createMasjidSignTexture() {
 }
 
 /**
- * Massive roaring golden-orange radial flame wall filling the entire upper horizon!
+ * Soft feathery volumetric flame plume texture (white-gold core -> orange -> crimson tip, zero hard edges).
  */
-function createMassiveFireWall(width = 64, count = 24, heightScale = 1.0) {
-  const g = new THREE.Group();
+function createSoftFlameTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(128, 390, 18, 128, 280, 235);
-  grad.addColorStop(0.0, 'rgba(255, 225, 110, 0.55)');
-  grad.addColorStop(0.32, 'rgba(255, 118, 18, 0.45)');
-  grad.addColorStop(0.68, 'rgba(220, 42, 0, 0.28)');
-  grad.addColorStop(1.0, 'rgba(140, 12, 0, 0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 512);
+  ctx.clearRect(0, 0, 256, 512);
 
-  const flameTex = new THREE.CanvasTexture(canvas);
-  flameTex.colorSpace = THREE.SRGBColorSpace;
+  // Outer crimson-red wispy glow
+  const g1 = ctx.createRadialGradient(128, 330, 12, 128, 260, 145);
+  g1.addColorStop(0.0, 'rgba(255, 100, 10, 0.72)');
+  g1.addColorStop(0.5, 'rgba(235, 36, 0, 0.42)');
+  g1.addColorStop(1.0, 'rgba(180, 10, 0, 0.0)');
+  ctx.fillStyle = g1;
+  ctx.beginPath();
+  ctx.ellipse(128, 275, 110, 215, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Mid bright orange flame body
+  const g2 = ctx.createRadialGradient(128, 385, 10, 128, 345, 115);
+  g2.addColorStop(0.0, 'rgba(255, 235, 130, 0.92)');
+  g2.addColorStop(0.45, 'rgba(255, 145, 18, 0.75)');
+  g2.addColorStop(1.0, 'rgba(255, 65, 0, 0.0)');
+  ctx.fillStyle = g2;
+  ctx.beginPath();
+  ctx.ellipse(128, 355, 78, 135, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hot white-yellow core at the base
+  const g3 = ctx.createRadialGradient(128, 425, 4, 128, 420, 56);
+  g3.addColorStop(0.0, 'rgba(255, 255, 235, 0.98)');
+  g3.addColorStop(0.55, 'rgba(255, 220, 95, 0.75)');
+  g3.addColorStop(1.0, 'rgba(255, 160, 20, 0.0)');
+  ctx.fillStyle = g3;
+  ctx.beginPath();
+  ctx.ellipse(128, 420, 48, 65, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Massive roaring orange-crimson flame wall filling the horizon (zero rectangular banding!).
+ */
+function createMassiveFireWall(width = 64, count = 22, heightScale = 1.0) {
+  const g = new THREE.Group();
+  const flameTex = createSoftFlameTexture();
   const flameMat = new THREE.MeshBasicMaterial({
     map: flameTex,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    opacity: 0.88,
   });
 
   const plumes = [];
   for (let i = 0; i < count; i++) {
     const x = ((i / (count - 1)) - 0.5) * width;
-    const h = (16.5 + (i % 4) * 4.2) * heightScale;
-    const w = (7.2 + (i % 3) * 1.8) * heightScale;
+    const h = (14.5 + (i % 4) * 3.8) * heightScale;
+    const w = (6.8 + (i % 3) * 1.6) * heightScale;
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), flameMat);
-    plane.position.set(x, h * 0.42, (i % 3) * 0.7);
+    plane.position.set(x, h * 0.44, (i % 3) * 0.45);
     g.add(plane);
-    plumes.push({ mesh: plane, baseY: h * 0.42, phase: i * 1.15 });
+    plumes.push({ mesh: plane, baseY: h * 0.44, phase: i * 1.15 });
   }
 
   g.userData.update = (t) => {
     for (const pl of plumes) {
       const wave = 0.92 + Math.sin(t * 3.6 + pl.phase) * 0.1 + Math.cos(t * 2.1 + pl.phase) * 0.05;
       pl.mesh.scale.set(0.96 + (wave - 1) * 0.35, wave, 1);
-      pl.mesh.position.y = pl.baseY + (wave - 1) * 1.4;
+      pl.mesh.position.y = pl.baseY + (wave - 1) * 1.2;
     }
   };
   return g;
@@ -351,41 +390,63 @@ export function buildStoryWorlds(scene) {
   const emberField = createEmberField({ count: 140, spreadX: 28, spreadY: 14, spreadZ: 30, color: '#FFD066' });
   jahanamWorld.add(emberField);
 
-  // Earthly campfire foreground prop (for s04 1/70th heat contrast)
+  // Earthly campfire foreground prop (cylindrical logs + smooth pale stones + soft volumetric fire plume!)
   const campfire = new THREE.Group();
-  const logMat = createPaintedMaterial('woodPlank', { color: '#59361C' });
-  const rockMat = createPaintedMaterial('stone', { color: '#8A847C' });
+  const logSideMat = new THREE.MeshStandardMaterial({ color: '#7D4A22', roughness: 0.78 });
+  const logEndMat = new THREE.MeshStandardMaterial({ color: '#2B1A0E', roughness: 0.9 });
+  const logGeo = new THREE.CylinderGeometry(0.105, 0.115, 1.15, 16);
+  const stoneMat = new THREE.MeshStandardMaterial({ color: '#C2B3A3', roughness: 0.72 });
+
   for (let i = 0; i < 4; i++) {
-    const log = makePaintedBox(0.15, 0.15, 0.9, logMat, true);
+    const log = new THREE.Mesh(logGeo, [logSideMat, logEndMat, logEndMat]);
     log.position.set(0, 0.11, 0);
-    log.rotation.y = (i / 4) * Math.PI;
-    log.rotation.x = 0.24;
+    log.rotation.z = Math.PI * 0.5;
+    log.rotation.y = (i / 4) * Math.PI + 0.25;
+    log.rotation.x = 0.16;
+    log.castShadow = true;
     campfire.add(log);
   }
   for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const stone = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), rockMat);
-    stone.scale.set(1.25, 0.65, 1.0);
-    stone.position.set(Math.cos(a) * 0.52, 0.08, Math.sin(a) * 0.52);
+    const a = (i / 8) * Math.PI * 2 + 0.35;
+    const stone = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), stoneMat);
+    stone.scale.set(1.25, 0.58, 1.0);
+    stone.position.set(Math.cos(a) * 0.58, 0.08, Math.sin(a) * 0.58);
+    stone.castShadow = true;
+    stone.receiveShadow = true;
     campfire.add(stone);
   }
-  const campFlameOut = new THREE.Mesh(
-    new THREE.SphereGeometry(0.28, 16, 14),
-    new THREE.MeshBasicMaterial({ color: '#FF5E00', transparent: true, opacity: 0.9 })
-  );
-  campFlameOut.scale.set(1.0, 2.2, 1.0);
-  campFlameOut.position.y = 0.45;
-  const campFlameIn = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 14, 12),
-    new THREE.MeshBasicMaterial({ color: '#FFF088' })
-  );
-  campFlameIn.scale.set(1.0, 2.0, 1.0);
-  campFlameIn.position.y = 0.34;
-  campfire.add(campFlameOut, campFlameIn);
-  campfire.position.set(0, 0, 8.0);
+
+  // Soft feathery volumetric fire plume (3 crossed radial gradient sprites — ZERO egg sphere!)
+  const campFireTex = createSoftFlameTexture();
+  const campFireMat = new THREE.MeshBasicMaterial({
+    map: campFireTex,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const campFlameGroup = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const fp = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.85), campFireMat);
+    fp.position.y = 0.78;
+    fp.rotation.y = (i / 3) * Math.PI;
+    campFlameGroup.add(fp);
+  }
+  campfire.add(campFlameGroup);
+
+  // Two distant dark desert rocks (matching reference midground depth!)
+  const rockDarkMat = new THREE.MeshStandardMaterial({ color: '#3E2A20', roughness: 0.9 });
+  const farRock1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 0), rockDarkMat);
+  farRock1.scale.set(1.3, 0.85, 1.0);
+  farRock1.position.set(-4.2, 0.45, -10.5);
+  const farRock2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), rockDarkMat);
+  farRock2.scale.set(1.4, 0.75, 1.0);
+  farRock2.position.set(-2.3, 0.3, -12.5);
+  campfire.add(farRock1, farRock2);
+
+  campfire.position.set(0, 0, 12.0);
   jahanamWorld.add(campfire);
 
-  // 160+ tiny colorful humans across the vast plain (InstancedMesh = ultra-fast!)
+  // 160 tiny colorful humans gathered far at the foot of the fortress (keeps foreground desert clean!)
   const crowdCount = 160;
   const crowdBodyInst = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.16, 0.21, 0.88, 14),
@@ -403,10 +464,10 @@ export function buildStoryWorlds(scene) {
   ];
   const dummy = new THREE.Object3D();
   for (let i = 0; i < crowdCount; i++) {
-    const row = Math.floor(i / 20);
-    const col = i % 20;
-    const x = (col - 9.5) * 2.1 + Math.sin(i * 4.7) * 0.55;
-    const z = 5.5 - row * 3.1 + Math.cos(i * 3.3) * 0.55;
+    const row = Math.floor(i / 25);
+    const col = i % 25;
+    const x = (col - 12.0) * 1.9 + Math.sin(i * 4.7) * 0.45;
+    const z = -9.5 - row * 1.9 + Math.cos(i * 3.3) * 0.45;
     dummy.position.set(x, 0.44, z);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
@@ -435,7 +496,7 @@ export function buildStoryWorlds(scene) {
   scene.add(jahanamWorld);
 
   // =========================================================================
-  // WORLD 2: SYMMETRIC TUNNEL OF 70,000 CHAINS + VERTICAL ANGELIC LIGHT PILLARS
+  // WORLD 2: TRUE INTERLOCKING 3D BRONZE CHAINS + ANGELIC LIGHT PILLARS
   // =========================================================================
   const chainsWorld = new THREE.Group();
 
@@ -443,67 +504,120 @@ export function buildStoryWorlds(scene) {
   chainFloor.rotation.x = -Math.PI / 2;
   chainsWorld.add(chainFloor);
 
-  const chainFire = createMassiveFireWall(58, 20, 0.85);
-  chainFire.position.set(0, 3.0, -30);
+  const chainFire = createMassiveFireWall(54, 20, 0.6);
+  chainFire.position.set(0, 1.5, -24);
   chainsWorld.add(chainFire);
 
-  const chainEmbers = createEmberField({ count: 140, spreadX: 18, spreadY: 12, spreadZ: 24, color: '#FFF0B8' });
+  const chainEmbers = createEmberField({ count: 160, spreadX: 16, spreadY: 11, spreadZ: 22, color: '#FFF2C2', size: 0.08 });
   chainsWorld.add(chainEmbers);
 
-  // 13 tight symmetrical parabolic iron chains converging to the fiery horizon!
-  const ironMat = createPaintedMaterial('paintedMetal', { color: '#4A3122', roughness: 0.42 });
-  const linkGeo = new THREE.TorusGeometry(0.125, 0.044, 12, 22);
-  const chainStrands = 13;
-  const linksPerStrand = 36;
+  // Warm metallic bronze-brown interlocking links (88 tightly hooked oval links per strand -> ZERO gaps!)
+  const ironMat = new THREE.MeshStandardMaterial({
+    color: '#6E4226',
+    metalness: 0.42,
+    roughness: 0.38,
+    emissive: new THREE.Color('#2E1406'),
+    emissiveIntensity: 0.35,
+  });
+  const linkGeo = new THREE.TorusGeometry(0.19, 0.062, 12, 22);
+  linkGeo.scale(0.82, 1.32, 0.82); // Classic oval chain link shape!
+
+  const chainStrands = 10;
+  const linksPerStrand = 88;
   const totalLinks = chainStrands * linksPerStrand;
   const chainInst = new THREE.InstancedMesh(linkGeo, ironMat, totalLinks);
   chainsWorld.add(chainInst);
 
-  // Bright vertical angelic light pillars at the top end of every chain strand!
+  // Bright vertical white-gold angelic light pillars gripping the top link right inside the upper frame!
   const angelPillars = [];
+  const beamTexCanvas = document.createElement('canvas');
+  beamTexCanvas.width = 128;
+  beamTexCanvas.height = 256;
+  const bctx = beamTexCanvas.getContext('2d');
+  const bgrad = bctx.createLinearGradient(0, 0, 128, 0);
+  bgrad.addColorStop(0.0, 'rgba(255,250,220,0.0)');
+  bgrad.addColorStop(0.32, 'rgba(255,244,195,0.65)');
+  bgrad.addColorStop(0.5, 'rgba(255,255,255,0.98)');
+  bgrad.addColorStop(0.68, 'rgba(255,244,195,0.65)');
+  bgrad.addColorStop(1.0, 'rgba(255,250,220,0.0)');
+  bctx.fillStyle = bgrad;
+  bctx.fillRect(0, 0, 128, 256);
+  const beamTex = new THREE.CanvasTexture(beamTexCanvas);
   const beamMat = new THREE.MeshBasicMaterial({
-    color: '#FFF8D6',
+    map: beamTex,
     transparent: true,
-    opacity: 0.72,
-    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const haloCanvas = document.createElement('canvas');
+  haloCanvas.width = 128;
+  haloCanvas.height = 128;
+  const hctx = haloCanvas.getContext('2d');
+  const hgrad = hctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  hgrad.addColorStop(0.0, 'rgba(255,255,250,1.0)');
+  hgrad.addColorStop(0.35, 'rgba(255,235,175,0.75)');
+  hgrad.addColorStop(1.0, 'rgba(255,180,80,0.0)');
+  hctx.fillStyle = hgrad;
+  hctx.fillRect(0, 0, 128, 128);
+  const haloMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(haloCanvas),
+    transparent: true,
     depthWrite: false,
   });
-  const orbMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF' });
 
   for (let s = 0; s < chainStrands; s++) {
-    const u = s - (chainStrands - 1) * 0.5; // -6..+6
-    const topX = u * 1.45;
-    const topY = 8.4 - Math.abs(u) * 0.25;
-    const topZ = 3.2 - Math.abs(u) * 0.45;
+    const u = s - (chainStrands - 1) * 0.5; // -4.5 .. +4.5
+    const topX = u * 1.48;
+    const topY = 6.35 - Math.abs(u) * 0.22;
+    const topZ = 1.6 - Math.abs(u) * 0.25;
 
     const pillar = new THREE.Group();
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 9.0, 14), beamMat);
-    beam.position.set(topX, topY + 4.5, topZ);
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), orbMat);
-    orb.position.set(topX, topY, topZ);
-    pillar.add(beam, orb);
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 5.5), beamMat);
+    beam.position.set(topX, topY + 2.45, topZ + 0.08);
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 1.35), haloMat);
+    halo.position.set(topX, topY + 0.08, topZ + 0.14);
+    pillar.add(beam, halo);
     chainsWorld.add(pillar);
     angelPillars.push({ u, topX, topY, topZ, pillar });
+  }
+
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const pCurr = new THREE.Vector3();
+  const pNext = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const quatAlign = new THREE.Quaternion();
+  const quatTwist = new THREE.Quaternion();
+
+  function chainPoint(out, u, topX, topY, topZ, f, tug) {
+    const botX = u * 0.35;
+    const botY = 0.5;
+    const botZ = -21.0;
+    const sag = -Math.sin(f * Math.PI) * 1.1 + tug * Math.sin(f * Math.PI);
+    out.set(
+      lerp(botX, topX, f),
+      lerp(botY, topY, f * f * 0.45 + f * 0.55) + sag,
+      lerp(botZ, topZ, f)
+    );
   }
 
   function updateChains(t) {
     let idx = 0;
     for (let s = 0; s < chainStrands; s++) {
       const { u, topX, topY, topZ } = angelPillars[s];
-      const botX = u * 0.45;
-      const botY = 0.6;
-      const botZ = -24.0;
-      const tug = Math.sin(t * 2.6 + s * 0.7) * 0.12;
+      const tug = Math.sin(t * 2.5 + s * 0.7) * 0.08;
 
       for (let k = 0; k < linksPerStrand; k++) {
         const f = k / (linksPerStrand - 1);
-        // Smooth parabolic sag!
-        const sag = -Math.sin(f * Math.PI) * 1.35 + tug * Math.sin(f * Math.PI);
-        const x = lerp(botX, topX, f);
-        const y = lerp(botY, topY, f * f * 0.4 + f * 0.6) + sag;
-        const z = lerp(botZ, topZ, f);
-        dummy.position.set(x, y, z);
-        dummy.rotation.set(0.35, k % 2 === 0 ? 0.15 : Math.PI * 0.5, u * 0.04);
+        const fNext = Math.min(1, f + 0.012);
+        chainPoint(pCurr, u, topX, topY, topZ, f, tug);
+        chainPoint(pNext, u, topX, topY, topZ, fNext, tug);
+
+        tangent.subVectors(pNext, pCurr).normalize();
+        quatAlign.setFromUnitVectors(upVec, tangent);
+        // Alternate 90-degree twist around the chain's own tangent axis so every ring interlocks!
+        quatTwist.setFromAxisAngle(tangent, (k % 2) * (Math.PI * 0.5));
+        dummy.position.copy(pCurr);
+        dummy.quaternion.copy(quatTwist).multiply(quatAlign);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         chainInst.setMatrixAt(idx++, dummy.matrix);
@@ -785,27 +899,27 @@ export function buildStoryWorlds(scene) {
     } else if (shot.id === 's03_chains') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
 
-      // Symmetrical soaring perspective down the center of the 13 curved chains & angelic light pillars!
+      // Exact reference framing: clean orange desert floor at bottom, 10 interlocking chains fanning up to bright angelic light pillars at top!
       setCinematicCam(
         camera,
-        [lerp(-0.5, 0.5, e), lerp(2.2, 5.2, e), lerp(9.5, 3.8, e)],
-        [0, lerp(4.8, 6.6, e), -14.0],
-        { fov: lerp(54, 48, e), shake: shakeIntensity, t }
+        [lerp(-0.4, 0.4, e), lerp(2.6, 3.6, e), lerp(8.4, 5.2, e)],
+        [0, lerp(3.1, 4.1, e), -10.0],
+        { fov: lerp(52, 48, e), shake: shakeIntensity, t }
       );
     } else if (shot.id === 's04_campfire') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);
       setAllGates(0);
+      allGateGlows[3].visible = true;
       campfire.visible = true;
-      const flick = 0.92 + Math.sin(t * 5.2) * 0.08;
-      campFlameOut.scale.set(1, 2.2 * flick, 1);
-      campFlameIn.scale.set(1, 2.0 * flick, 1);
+      const flick = 0.94 + Math.sin(t * 5.0) * 0.07;
+      campFlameGroup.scale.set(1 + (flick - 1) * 0.5, flick, 1 + (flick - 1) * 0.5);
 
-      // Macro campfire in foreground -> sweeping crane rise revealing the ENTIRE 7-gate fiery fortress behind!
+      // Exact reference framing: campfire logs/stones at bottom, vast clean orange desert in middle, ENTIRE 7-tower fiery fortress at top!
       setCinematicCam(
         camera,
-        [lerp(-0.25, 0.85, e), lerp(0.85, 4.8, e), lerp(10.6, 15.5, e)],
-        [0, lerp(0.6, 6.2, e), lerp(7.8, -24.0, e)],
-        { fov: lerp(42, 52, e), t }
+        [0, lerp(0.92, 2.2, e), lerp(14.2, 16.5, e)],
+        [0, lerp(1.1, 3.6, e), -24.0],
+        { fov: lerp(50, 54, e), t }
       );
     } else if (shot.id === 's05_driven_groups') {
       lighting.applyPreset('goldenDay', WORLD_LIGHTING_PRESETS.afterlifeEmber);

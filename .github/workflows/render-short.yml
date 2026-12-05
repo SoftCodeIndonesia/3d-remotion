@@ -132,7 +132,7 @@ jobs:
       - name: Install FFmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
-      - name: Concatenate video chunks and mix voiceover.wav + bgm.wav
+      - name: Concatenate video chunks and mix VO + BGM + Fire & Chains SFX
         run: |
           mkdir -p out
           ls -lh chunks/
@@ -145,7 +145,14 @@ jobs:
             -f concat -safe 0 -i concat.txt \
             -i public/voiceover.wav \
             -i public/bgm.wav \
-            -filter_complex "[1:a]volume=1.0[vo];[2:a]volume=0.24[bgm];[vo][bgm]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]" \
+            -stream_loop -1 -i public/sfx_fire.mp3 \
+            -stream_loop -1 -i public/sfx_chains.mp3 \
+            -filter_complex "\
+              [1:a]volume=1.0[vo]; \
+              [2:a]volume=0.22[bgm]; \
+              [3:a]atrim=0:73,volume='if(between(t,15.0,21.6),0.38,if(lt(t,41.6),0.26,if(between(t,58.4,59.8),0.44,if(between(t,65.4,67.8),0.30,0))))':eval=frame[fire]; \
+              [4:a]atrim=0:73,volume='if(between(t,8.1,15.3),0.44,0)':eval=frame[chains]; \
+              [vo][bgm][fire][chains]amix=inputs=4:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]" \
             -map 0:v:0 -map "[aout]" \
             -c:v copy \
             -c:a aac -b:a 192k \

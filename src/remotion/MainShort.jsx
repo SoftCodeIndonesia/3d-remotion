@@ -113,17 +113,35 @@ export const MainShort = () => {
   // Dramatic BGM volume curve (subtle under narration, gentle swell at ending)
   const bgmVolume = (f) => {
     const sec = f / fps;
-    if (sec < 1.0) return interpolate(sec, [0, 1.0], [0.05, 0.24]);
-    if (sec > DURATION - 2.5) return interpolate(sec, [DURATION - 2.5, DURATION], [0.28, 0.0]);
-    if (sec > 65.5) return 0.28;
-    return 0.22;
+    if (sec < 1.0) return interpolate(sec, [0, 1.0], [0.05, 0.22]);
+    if (sec > DURATION - 2.5) return interpolate(sec, [DURATION - 2.5, DURATION], [0.26, 0.0]);
+    if (sec > 65.5) return 0.26;
+    return 0.2;
+  };
+
+  // Realistic burning fire SFX active on Jahanam/campfire/fire-dip/gate-close shots
+  const fireSfxVolume = (f) => {
+    const sec = f / fps;
+    if (sec < 41.6) return sec >= 15.0 && sec <= 21.6 ? 0.36 : 0.26;
+    if (sec >= 58.4 && sec <= 59.8) return 0.42;
+    if (sec >= 65.4 && sec <= 67.8) return 0.30;
+    return 0;
+  };
+
+  // Heavy clashing iron chains SFX active on s03_chains (8.1s - 15.3s)
+  const chainSfxVolume = (f) => {
+    const sec = f / fps;
+    if (sec >= 8.1 && sec <= 15.3) return 0.42;
+    return 0;
   };
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#0B0806', overflow: 'hidden' }}>
-      {/* Narration + Dramatic Story-Synced BGM */}
+      {/* 4-Layer Audio: Narration + Dramatic BGM + Burning Fire SFX + Clashing Chains SFX */}
       <Audio src={staticFile('voiceover.wav')} volume={1.0} />
       <Audio src={staticFile('bgm.wav')} volume={bgmVolume} />
+      <Audio src={staticFile('sfx_fire.mp3')} loop volume={fireSfxVolume} />
+      <Audio src={staticFile('sfx_chains.mp3')} loop volume={chainSfxVolume} />
 
       {/* Three.js WebGL canvas — never pass width/height JSX props */}
       <canvas
