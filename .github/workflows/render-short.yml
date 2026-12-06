@@ -1,4 +1,4 @@
-name: Render Chibi Full 3D Short (Parallel Remotion + FFmpeg BGM Mix)
+name: Render 3D Stickman Short (8-Chunk Parallel Remotion + FFmpeg VO Mix)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       chunks:
-        description: 'Jumlah runner paralel (disarankan 6-10)'
+        description: 'Jumlah runner paralel (disarankan 8)'
         required: true
         default: '8'
         type: choice
@@ -19,12 +19,12 @@ on:
       output_name:
         description: 'Nama file output MP4'
         required: true
-        default: 'hari-pertama-jahanam.mp4'
+        default: 'duduk-di-antara-dua-sujud.mp4'
         type: string
 
 jobs:
   plan:
-    name: Plan Frame Chunks
+    name: Plan 8 Frame Chunks
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.calc.outputs.matrix }}
@@ -38,12 +38,13 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Calculate frame ranges from src/timeline.js
+      - name: Calculate frame ranges from src/timeline.json
         id: calc
         run: |
-          node --input-type=module -e '
-            import { DURATION, FPS } from "./src/timeline.js";
-            const totalFrames = Math.ceil(DURATION * FPS);
+          node -e '
+            const fs = require("fs");
+            const tl = JSON.parse(fs.readFileSync("./src/timeline.json", "utf8"));
+            const totalFrames = Math.ceil(tl.DURATION * tl.FPS);
             const chunks = parseInt("${{ inputs.chunks || 8 }}", 10);
             const perChunk = Math.ceil(totalFrames / chunks);
             const list = [];
@@ -53,7 +54,6 @@ jobs:
               const end = Math.min(totalFrames - 1, (i + 1) * perChunk - 1);
               list.push({ idx: String(i).padStart(2, "0"), start, end });
             }
-            const fs = await import("fs");
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(list)}\n`);
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `total_frames=${totalFrames}\n`);
             console.log(`Total frames: ${totalFrames} across ${list.length} chunks`, list);
@@ -100,11 +100,12 @@ jobs:
       - name: Render frame slice with Remotion (WebGL SwANGLE)
         run: |
           mkdir -p out
-          npx remotion render src/remotion/index.jsx MainShort \
+          npx remotion render src/index.ts MainShort \
             "out/chunk-${{ matrix.chunk.idx }}.mp4" \
             --frames="${{ matrix.chunk.start }}-${{ matrix.chunk.end }}" \
             --gl=swangle \
             --concurrency=1 \
+            --timeout=240000 \
             --muted
 
       - name: Upload rendered chunk
@@ -115,7 +116,7 @@ jobs:
           retention-days: 1
 
   merge:
-    name: Merge Chunks & Mix VO + BGM (FFmpeg)
+    name: Merge 8 Chunks & Mix Normalized VO (FFmpeg)
     needs: render-chunks
     runs-on: ubuntu-latest
     steps:
@@ -132,7 +133,7 @@ jobs:
       - name: Install FFmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
-      - name: Concatenate video chunks and mix VO + BGM + Fire & Chains SFX
+      - name: Concatenate 8 chunks and mix normalized voiceover (-14 LUFS)
         run: |
           mkdir -p out
           ls -lh chunks/
@@ -144,26 +145,18 @@ jobs:
           ffmpeg -y \
             -f concat -safe 0 -i concat.txt \
             -i public/voiceover.wav \
-            -i public/bgm.wav \
-            -stream_loop -1 -i public/sfx_fire.mp3 \
-            -stream_loop -1 -i public/sfx_chains.mp3 \
-            -filter_complex "\
-              [1:a]volume=1.0[vo]; \
-              [2:a]volume=0.22[bgm]; \
-              [3:a]atrim=0:73,volume='if(between(t,15.0,21.6),0.38,if(lt(t,41.6),0.26,if(between(t,58.4,59.8),0.44,if(between(t,65.4,67.8),0.30,0))))':eval=frame[fire]; \
-              [4:a]atrim=0:73,volume='if(between(t,8.1,15.3),0.44,0)':eval=frame[chains]; \
-              [vo][bgm][fire][chains]amix=inputs=4:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]" \
-            -map 0:v:0 -map "[aout]" \
+            -af "loudnorm=I=-14:TP=-1.5:LRA=11" \
+            -map 0:v:0 -map 1:a:0 \
             -c:v copy \
             -c:a aac -b:a 192k \
             -shortest \
             -movflags +faststart \
-            "out/${{ inputs.output_name || 'hari-pertama-jahanam.mp4' }}"
-          ls -lh "out/${{ inputs.output_name || 'hari-pertama-jahanam.mp4' }}"
+            "out/${{ inputs.output_name || 'duduk-di-antara-dua-sujud.mp4' }}"
+          ls -lh "out/${{ inputs.output_name || 'duduk-di-antara-dua-sujud.mp4' }}"
 
       - name: Upload Final MP4 Artifact
         uses: actions/upload-artifact@v4
         with:
           name: final-video
-          path: out/${{ inputs.output_name || 'hari-pertama-jahanam.mp4' }}
+          path: out/${{ inputs.output_name || 'duduk-di-antara-dua-sujud.mp4' }}
           retention-days: 14
