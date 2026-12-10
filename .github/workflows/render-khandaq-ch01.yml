@@ -1,0 +1,156 @@
+name: Render Khandaq Bab 1 (8 chunk paralel)
+
+on:
+  push:
+    branches: [render/khandaq-ch01]
+    paths:
+      - 'render-inputs/khandaq-ch01.*'
+      - '.github/workflows/render-khandaq-ch01.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      total: ${{ steps.plan.outputs.total }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        name: Calculate eight contiguous frame ranges
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const total = Number(fs.readFileSync('render-inputs/khandaq-ch01.frames', 'utf8').trim());
+          if (!Number.isSafeInteger(total) || total < 8) throw new Error('Invalid frame count');
+          const ranges = Array.from({length: 8}, (_, i) => ({
+            number: String(i + 1).padStart(2, '0'),
+            start: Math.floor(i * total / 8),
+            end: Math.floor((i + 1) * total / 8) - 1,
+          }));
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(ranges)}\ntotal=${total}\n`);
+          console.table(ranges);
+          JS
+
+  render:
+    name: Chunk ${{ matrix.chunk.number }} (${{ matrix.chunk.start }}–${{ matrix.chunk.end }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        chunk: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the render input
+        env:
+          RENDER_KEY: ${{ secrets.KHANDAQ_CH01_RENDER_KEY }}
+        run: |
+          test -n "$RENDER_KEY"
+          mkdir -p khandaq
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:RENDER_KEY \
+            -in render-inputs/khandaq-ch01.tar.gz.enc | tar -xz -C khandaq
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: khandaq/package-lock.json
+      - name: Install dependencies and check the project
+        working-directory: khandaq
+        run: |
+          npm ci
+          npm run typecheck
+          npx remotion browser ensure
+      - name: Render a single muted frame range
+        working-directory: khandaq
+        env:
+          CHUNK: ${{ matrix.chunk.number }}
+          FIRST: ${{ matrix.chunk.start }}
+          LAST: ${{ matrix.chunk.end }}
+        run: |
+          mkdir -p out
+          npx remotion render src/index.ts Chapter01Reimagined "out/chunk-$CHUNK.mp4" \
+            --frames="$FIRST-$LAST" --scale=0.6666666666666666 --gl=swangle \
+            --codec=h264 --crf=17 --pixel-format=yuv420p --concurrency=1 --timeout=240000 --muted
+      - name: Encrypt the rendered chunk
+        working-directory: khandaq
+        env:
+          RENDER_KEY: ${{ secrets.KHANDAQ_CH01_RENDER_KEY }}
+          CHUNK: ${{ matrix.chunk.number }}
+        run: |
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:RENDER_KEY \
+            -in "out/chunk-$CHUNK.mp4" -out "out/chunk-$CHUNK.mp4.enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khandaq-ch01-chunk-${{ matrix.chunk.number }}
+          path: khandaq/out/chunk-${{ matrix.chunk.number }}.mp4.enc
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  merge:
+    name: Assemble eight chunks and original VO
+    needs: [plan, render]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: khandaq-ch01-chunk-*
+          path: chunks
+          merge-multiple: true
+      - name: Ensure FFmpeg
+        run: |
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+      - name: Check frame counts, assemble, and verify the final file
+        env:
+          RENDER_KEY: ${{ secrets.KHANDAQ_CH01_RENDER_KEY }}
+          TOTAL: ${{ needs.plan.outputs.total }}
+        run: |
+          test -n "$RENDER_KEY"
+          mkdir -p out
+          num_frames() {
+            ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames \
+              -of default=noprint_wrappers=1:nokey=1 "$1"
+          }
+
+          for i in {1..8}; do
+            number=$(printf '%02d' "$i")
+            chunk="chunks/chunk-$number.mp4"
+            expected=$(( i * TOTAL / 8 - (i - 1) * TOTAL / 8 ))
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:RENDER_KEY \
+              -in "$chunk.enc" -out "$chunk"
+            count=$(num_frames "$chunk")
+            test "$count" -eq "$expected"
+            printf "file 'chunk-%s.mp4'\n" "$number" >> chunks/concat.txt
+          done
+
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:RENDER_KEY \
+            -in render-inputs/khandaq-ch01.tar.gz.enc | tar -xz -C out public/chapter-01.wav
+
+          duration=$(awk -v frames="$TOTAL" 'BEGIN {printf "%.6f", frames/30}')
+          output=out/perang-khandaq-bab-01.mp4
+          ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i chunks/concat.txt \
+            -i out/public/chapter-01.wav -map 0:v:0 -map 1:a:0 \
+            -c:v copy -c:a aac -b:a 192k -af apad -t "$duration" -movflags +faststart "$output"
+
+          test "$(num_frames "$output")" -eq "$TOTAL"
+          ffprobe -v error -show_entries stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames:format=duration -of json "$output"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:RENDER_KEY \
+            -in "$output" -out "$output.enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khandaq-bab-01-final
+          path: out/perang-khandaq-bab-01.mp4.enc
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
