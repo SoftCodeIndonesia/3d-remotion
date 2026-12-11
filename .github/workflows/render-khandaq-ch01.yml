@@ -138,7 +138,7 @@ jobs:
             -in render-inputs/khandaq-ch01.tar.gz.enc | tar -xz -C out public/chapter-01.wav public/audio/ch01-soundscape.wav
 
           duration=$(awk -v frames="$TOTAL" 'BEGIN {printf "%.6f", frames/30}')
-          output=out/perang-khandaq-bab-01-sinematik-v5.mp4
+          output=out/perang-khandaq-bab-01-sinematik-v6.mp4
           ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i chunks/concat.txt \
             -i out/public/chapter-01.wav -i out/public/audio/ch01-soundscape.wav \
             -filter_complex '[1:a]pan=stereo|c0=c0|c1=c0[vo];[2:a]volume=0.72[fx];[vo][fx]amix=inputs=2:duration=longest:normalize=0[mix]' \
@@ -152,7 +152,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: khandaq-bab-01-final
-          path: out/perang-khandaq-bab-01-sinematik-v5.mp4.enc
+          path: out/perang-khandaq-bab-01-sinematik-v6.mp4.enc
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
