@@ -1,0 +1,187 @@
+name: Render Perang Khandaq (8 chunk paralel)
+
+on:
+  push:
+    branches: [render/khandaq-series]
+    paths:
+      - 'render-inputs/khandaq-series.*'
+      - '.github/workflows/render-khandaq-series.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.ranges.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ranges
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          const frames = JSON.parse(readFileSync('render-inputs/khandaq-series.frames.json', 'utf8'));
+          if (frames.length !== 5 || frames.some(n => !Number.isSafeInteger(n) || n < 2)) throw new Error('Invalid chapter frames');
+          const chunks = frames.slice(1).flatMap((n,i) => {
+            const chapter = String(i+2).padStart(2,'0');
+            const midpoint = Math.floor(n / 2);
+            return [[0, midpoint - 1], [midpoint, n - 1]].map(([first,last],part) => ({chapter, part: part + 1, first, last}));
+          });
+          console.table(chunks);
+          appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(chunks)}\n`);
+          JS
+
+  render:
+    name: Bab ${{ matrix.chunk.chapter }} · chunk ${{ matrix.chunk.part }} (${{ matrix.chunk.first }}–${{ matrix.chunk.last }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        chunk: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open encrypted render input
+        env:
+          RENDER_KEY: ${{ secrets.KHANDAQ_CH01_V4_RENDER_KEY }}
+        run: |
+          test -n "$RENDER_KEY"
+          mkdir -p khandaq
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:RENDER_KEY \
+            -in render-inputs/khandaq-series.tar.gz.enc | tar -xz -C khandaq
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: khandaq/package-lock.json
+      - name: Install and check
+        working-directory: khandaq
+        run: |
+          npm ci
+          npm run typecheck
+          npx remotion browser ensure
+      - name: Render one chunk
+        working-directory: khandaq
+        env:
+          CHAPTER: ${{ matrix.chunk.chapter }}
+          PART: ${{ matrix.chunk.part }}
+          FIRST: ${{ matrix.chunk.first }}
+          LAST: ${{ matrix.chunk.last }}
+          RENDER_KEY: ${{ secrets.KHANDAQ_CH01_V4_RENDER_KEY }}
+        run: |
+          mkdir -p out
+          name="out/ch-${CHAPTER}-${PART}.mp4"
+          npx remotion render src/index.ts "Chapter${CHAPTER}" "$name" \
+            --frames="$FIRST-$LAST" --scale=0.6666666666666666 --gl=swangle \
+            --codec=h264 --crf=17 --pixel-format=yuv420p --concurrency=1 --timeout=240000 --muted
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:RENDER_KEY \
+            -in "$name" -out "$name.enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khandaq-series-chunk-${{ matrix.chunk.chapter }}-${{ matrix.chunk.part }}
+          path: khandaq/out/*.mp4.enc
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    name: Assemble five chapters and full movie
+    needs: [plan, render]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: khandaq-series-chunk-*
+          path: staging
+          merge-multiple: true
+      - name: Restore the verified chapter 1 picture
+        uses: actions/download-artifact@v4
+        with:
+          name: khandaq-bab-01-final
+          path: staging
+          run-id: 48863811484
+          github-token: ${{ github.token }}
+      - name: Assemble, mix, and validate
+        env:
+          RENDER_KEY: ${{ secrets.KHANDAQ_CH01_V4_RENDER_KEY }}
+        run: |
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          test -n "$RENDER_KEY"
+          mkdir -p out staging/input
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:RENDER_KEY \
+            -in render-inputs/khandaq-series.tar.gz.enc | tar -xz -C staging/input
+          mapfile -t frames < <(node -p 'require("./render-inputs/khandaq-series.frames.json").join("\n")')
+          decrypt() {
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:RENDER_KEY -in "$1" -out "$2"
+          }
+          encrypt() {
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:RENDER_KEY -in "$1" -out "$1.enc"
+          }
+          frame_count() {
+            ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$1"
+          }
+          decrypt staging/perang-khandaq-bab-01-sinematik-v7.mp4.enc staging/ch1-original.mp4
+          ffmpeg -v error -i staging/ch1-original.mp4 -map 0:v:0 -c:v copy -an staging/video-01.mp4
+          : > staging/full-video.txt
+          : > staging/full-audio.txt
+          full_frames=0
+          for i in {1..5}; do
+            chapter=$(printf '%02d' "$i")
+            total="${frames[i-1]}"
+            if [[ "$i" -gt 1 ]]; then
+              midpoint=$((total / 2))
+              for part in 1 2; do
+                file="staging/ch-$chapter-$part.mp4"
+                decrypt "$file.enc" "$file"
+                if [[ "$part" -eq 1 ]]; then expected="$midpoint"; else expected=$((total - midpoint)); fi
+                test "$(frame_count "$file")" -eq "$expected"
+              done
+              printf "file 'ch-%s-1.mp4'\nfile 'ch-%s-2.mp4'\n" "$chapter" "$chapter" > "staging/join-$chapter.txt"
+              ffmpeg -v error -f concat -safe 0 -i "staging/join-$chapter.txt" -map 0:v:0 -c:v copy "staging/video-$chapter.mp4"
+            fi
+            test "$(frame_count "staging/video-$chapter.mp4")" -eq "$total"
+            sample_count=$((total * 1600))
+            ffmpeg -v error \
+              -i "staging/input/public/chapter-$chapter.wav" \
+              -i "staging/input/public/audio/ch$chapter-cinematic-sfx.wav" \
+              -filter_complex "[0:a]pan=stereo|c0=c0|c1=c0,aresample=48000[vo];[1:a]aresample=48000[sfx];[vo][sfx]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.955:level=0:latency=1,apad,atrim=end_sample=$sample_count[mix]" \
+              -map '[mix]' -c:a pcm_s16le "staging/mix-$chapter.wav"
+            output="out/perang-khandaq-bab-$chapter-sinematik.mp4"
+            ffmpeg -v error -i "staging/video-$chapter.mp4" -i "staging/mix-$chapter.wav" \
+              -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -movflags +faststart "$output"
+            test "$(frame_count "$output")" -eq "$total"
+            encrypt "$output"
+            printf "file 'video-%s.mp4'\n" "$chapter" >> staging/full-video.txt
+            printf "file 'mix-%s.wav'\n" "$chapter" >> staging/full-audio.txt
+            full_frames=$((full_frames+total))
+          done
+          output=out/perang-khandaq-film-lengkap-sinematik.mp4
+          ffmpeg -v error -f concat -safe 0 -i staging/full-video.txt -f concat -safe 0 -i staging/full-audio.txt \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -movflags +faststart "$output"
+          test "$(frame_count "$output")" -eq "$full_frames"
+          ffprobe -v error -show_entries stream=width,height,nb_frames,r_frame_rate,channels:format=duration -of json "$output"
+          encrypt "$output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khandaq-series-chapters
+          path: out/perang-khandaq-bab-*-sinematik.mp4.enc
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khandaq-series-full
+          path: out/perang-khandaq-film-lengkap-sinematik.mp4.enc
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
