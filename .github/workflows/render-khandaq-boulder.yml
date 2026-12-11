@@ -1,0 +1,50 @@
+name: Render Khandaq chapter 3 boulder shot
+on:
+  push:
+    branches: [render/khandaq-series]
+    paths:
+      - 'render-inputs/khandaq-boulder.tar.gz.enc'
+      - '.github/workflows/render-khandaq-boulder.yml'
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open encrypted render input and camera update
+        env:
+          RENDER_KEY: ${{ secrets.KHANDAQ_CH01_V4_RENDER_KEY }}
+        run: |
+          test -n "$RENDER_KEY"
+          mkdir -p khandaq
+          for name in khandaq-series khandaq-boulder; do
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:RENDER_KEY \
+              -in "render-inputs/$name.tar.gz.enc" | tar -xz -C khandaq
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: khandaq/package-lock.json
+      - name: Render the updated frame range
+        working-directory: khandaq
+        env:
+          RENDER_KEY: ${{ secrets.KHANDAQ_CH01_V4_RENDER_KEY }}
+        run: |
+          npm ci
+          npm run typecheck
+          npx remotion browser ensure
+          npx remotion render src/index.ts Chapter03 boulder.mp4 \
+            --frames=432-1043 --scale=0.6666666666666666 --gl=swangle \
+            --codec=h264 --crf=17 --pixel-format=yuv420p --concurrency=1 --timeout=240000 --muted
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:RENDER_KEY \
+            -in boulder.mp4 -out boulder.mp4.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khandaq-boulder-frames
+          path: khandaq/boulder.mp4.enc
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
