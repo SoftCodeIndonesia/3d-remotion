@@ -88,7 +88,7 @@ function parkedScooter(parent: THREE.Object3D, x: number, z: number) {
   parent.add(scooter);
 }
 
-export function addKampungSet(scene: THREE.Scene) {
+export function addKampungSet(scene: THREE.Object3D) {
   const yard = new THREE.Mesh(new THREE.PlaneGeometry(75, 75), paint(0x616f58));
   yard.rotation.x = -Math.PI / 2;
   yard.receiveShadow = true;

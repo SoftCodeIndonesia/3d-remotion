@@ -7,6 +7,7 @@ type Outfit = {
   skin: number;
   style: 'koko' | 'tee' | 'polo' | 'workshirt';
   shoe?: number;
+  barefoot?: boolean;
 };
 
 const fabric = (color: number) => new THREE.MeshStandardMaterial({color, roughness: 0.93});
@@ -72,11 +73,13 @@ export function makeResident(outfit: Outfit, worried = false, shadow = true) {
     }
     attach(hip, new THREE.CapsuleGeometry(0.072, 0.145, 4, 9), trousers, [0, -0.125, 0], shadow);
     attach(knee, new THREE.CapsuleGeometry(0.058, 0.15, 4, 9), trousers, [0, -0.116, 0], shadow);
-    attach(knee, new THREE.BoxGeometry(0.105, 0.035, 0.185), shoes, [0, -0.249, 0.047], shadow);
     attach(knee, new THREE.SphereGeometry(0.050, 10, 8), skin, [0, -0.222, 0.078], shadow)
       .scale.set(0.92, 0.54, 1.23);
-    attach(knee, new THREE.BoxGeometry(0.103, 0.026, 0.064), shoes, [0, -0.208, 0.081], shadow)
-      .rotation.y = 0.14;
+    if (!outfit.barefoot) {
+      attach(knee, new THREE.BoxGeometry(0.105, 0.035, 0.185), shoes, [0, -0.249, 0.047], shadow);
+      attach(knee, new THREE.BoxGeometry(0.103, 0.026, 0.064), shoes, [0, -0.208, 0.081], shadow)
+        .rotation.y = 0.14;
+    }
   }
 
   if (outfit.style === 'koko') {
@@ -104,16 +107,4 @@ export function makeResident(outfit: Outfit, worried = false, shadow = true) {
     }
   }
   return person;
-}
-
-export function addPhone(person: BeanCharacter) {
-  const prop = new THREE.Group();
-  const caseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.081, 0.146, 0.015), fabric(0x202930));
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.067, 0.128),
-    new THREE.MeshBasicMaterial({color: 0x667d83}));
-  glass.position.z = 0.008;
-  prop.add(caseMesh, glass);
-  prop.rotation.set(-0.35, Math.PI, 0.18);
-  prop.position.set(0.016, -0.018, 0.038);
-  person.leftHandGroup.add(prop);
 }

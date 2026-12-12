@@ -6,6 +6,7 @@ import episode from './project/episode.json';
 import { starterFoley } from './project/foley';
 import * as scenes from './project/starterScenes';
 import { CaptionOverlay } from './CaptionOverlay';
+import { ThoughtBubble } from './ThoughtBubble';
 
 type Chapter = typeof episode.chapters[number] & ChapterAudioProps & { effects?: EffectCue[] };
 const {fps, width, height, channelName, logoFile} = episode;
@@ -39,6 +40,7 @@ function Episode({audioOnly = false}: {audioOnly?: boolean}) {
                   startFrame: from, endFrame: to, topText: text,
                 }))}
               />
+              {chapter.scene === 'doaDiamDiam' && <ThoughtBubble />}
               <CaptionOverlay />
               </>}
           </Series.Sequence>

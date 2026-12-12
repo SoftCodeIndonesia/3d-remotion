@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { BeanCharacter } from "../three/BeanCharacter";
 import type { SceneController } from "../three/sharedHelpers";
-import { addPhone, makeResident } from './kampungCostumes';
+import { makeResident } from './kampungCostumes';
+import { createMosqueSet } from './mosqueSet';
 import { addKampungSet } from './kampungSet';
 
 const strideLength = 0.82;
@@ -49,6 +50,36 @@ function walk(person: BeanCharacter, distance: number, t: number, weight = 1) {
   });
 }
 
+const lowerLegAxis = new THREE.Vector3(0, -1, 0);
+
+function foldLeg(hip: THREE.Group, knee: THREE.Group, upper: THREE.Vector3, lower: THREE.Vector3) {
+  hip.quaternion.setFromUnitVectors(lowerLegAxis, upper.normalize());
+  lower.normalize().applyQuaternion(hip.quaternion.clone().invert());
+  knee.quaternion.setFromUnitVectors(lowerLegAxis, lower);
+}
+
+function sitForPrayer(person: BeanCharacter, t: number) {
+  const breath = Math.sin(t * 2.65);
+  const settles = ease(7.2, 7.95, t);
+  person.bodyGroup.position.y = -0.372 + 0.009 * breath + 0.027 * (1 - settles);
+  person.bodyGroup.rotation.set(0.035 + 0.015 * (1 - settles), 0, 0.009 * breath);
+  foldLeg(person.leftHip, person.leftKnee,
+    new THREE.Vector3(-0.19, -0.070, 0.194), new THREE.Vector3(0.246, -0.057, 0.121));
+  foldLeg(person.rightHip, person.rightKnee,
+    new THREE.Vector3(0.21, -0.061, 0.177), new THREE.Vector3(-0.230, -0.070, 0.143));
+
+  const begins = 0.80 * ease(10.80, 11.60, t);
+  const secondPhrase = ease(22.87, 23.16, t) * (1 - ease(23.82, 24.16, t));
+  const spokenPrayer = 0.20 * ease(19.7, 20.45, t);
+  const prayer = (begins + spokenPrayer) * (1 - ease(24.7, 25.48, t));
+  const closingNod = ease(25.4, 26.0, t) * (1 - ease(26.05, 26.54, t));
+  person.leftShoulder.rotation.set(lerp(-0.36, -0.91 + 0.028 * breath, prayer), 0.22, 0.19);
+  person.rightShoulder.rotation.set(lerp(-0.35, -0.95 + 0.031 * breath - 0.10 * secondPhrase, prayer), -0.22, -0.20);
+  person.leftElbow.rotation.set(lerp(-0.24, -1.44, prayer), 0, 0);
+  person.rightElbow.rotation.set(lerp(-0.21, -1.40 - 0.06 * secondPhrase, prayer), 0, 0);
+  person.headGroup.rotation.set(0.065 + 0.13 * prayer + 0.12 * closingNod, -0.08 * (1 - prayer), 0.011 * breath);
+}
+
 type Position = [number, number, number];
 type Shot = {
   start: number;
@@ -77,27 +108,23 @@ export function doaDiamDiam(duration: number): SceneController {
   rim.position.set(2, 3, -2);
   scene.add(rim);
 
-  addKampungSet(scene);
-  const main = makeResident({shirt: 0x34726b, trousers: 0x303e49, skin: 0xb87f55, style: 'koko'});
-  const friend = makeResident({shirt: 0xae654d, trousers: 0x424d5f, skin: 0xa26846, style: 'tee'}, true);
-  addPhone(friend);
-  scene.add(main.root, friend.root);
-  const bench = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({color: 0x80553b, roughness: 0.87});
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.10, 0.50), wood);
-  seat.position.y = 0.39;
-  bench.add(seat);
-  for (const x of [-0.42, 0.42]) {
-    const support = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.39), wood);
-    support.position.set(x, 0.17, 0);
-    bench.add(support);
-  }
-  bench.position.set(1.20, 0, -3.55);
-  bench.rotation.y = -0.30;
-  bench.traverse(object => {
-    if (object instanceof THREE.Mesh) object.castShadow = true;
-  });
-  scene.add(bench);
+  const outside = new THREE.Group();
+  scene.add(outside);
+  addKampungSet(outside);
+  const indoor = createMosqueSet();
+  scene.add(indoor);
+  const outfit = {shirt: 0x34726b, trousers: 0x303e49, skin: 0xb87f55, style: 'koko'} as const;
+  const main = makeResident(outfit);
+  outside.add(main.root);
+
+  const worshipper = makeResident({...outfit, barefoot: true});
+  worshipper.root.position.set(-0.20, 0, 0);
+  worshipper.root.rotation.y = 0.08;
+  indoor.add(worshipper.root);
+  const outdoorBackground = new THREE.Color(0x69959e);
+  const indoorBackground = new THREE.Color(0xcbd1b9);
+  const outdoorFog = new THREE.Fog(0x90aaab, 10, 25);
+  const indoorFog = new THREE.Fog(0xd8dcc3, 8, 20);
 
   const passersby = Array.from({length: 8}, (_, index) => {
     const person = makeResident({
@@ -112,7 +139,7 @@ export function doaDiamDiam(duration: number): SceneController {
     const speed = 0.79 + (index % 5) * 0.054;
     person.root.scale.setScalar(scale);
     person.root.rotation.y = direction === 1 ? 0 : Math.PI;
-    scene.add(person.root);
+    outside.add(person.root);
     return {person, scale, direction, x, speed};
   });
 
@@ -122,27 +149,21 @@ export function doaDiamDiam(duration: number): SceneController {
     {start: 0, end: 3.75, fov: 47,
       positions: [[0.66, 0.56, 0.45], [0.2, 1.16, 1.85], [0.85, 1.46, 4.20]],
       focus: [[-0.37, 0.70, -2.72], [-0.37, 1.03, -1.30], [-0.50, 1.12, 0.31]]},
-    {start: 3.75, end: 7.85, fov: 43,
-      positions: [[1.35, 1.57, 4.72], [0.49, 1.70, 4.10], [-1.35, 1.46, 3.54]],
-      focus: [[-0.46, 1.10, 0.32], [-0.56, 1.21, 0.77], [-1.05, 1.15, 1.44]]},
-    {start: 7.85, end: 11.55, fov: 45,
-      positions: [[0.52, 1.63, -0.12], [0.18, 1.26, -0.83], [-0.48, 1.28, -1.47]],
-      focus: [[1.02, 0.92, -3.25], [1.13, 0.98, -3.34], [1.18, 1.14, -3.28]]},
-    {start: 11.55, end: 16.45, fov: 39,
-      positions: [[0.40, 1.20, 4.24], [-0.54, 1.37, 4.03], [-1.63, 1.58, 3.77]],
-      focus: [[-1.04, 1.03, 1.41], [-1.02, 1.14, 1.43], [-1.02, 1.22, 1.47]]},
-    {start: 16.45, end: 19.75, fov: 43,
-      positions: [[-0.71, 1.30, -0.14], [0.12, 1.49, -0.42], [1.28, 1.69, -0.95]],
-      focus: [[1.14, 1.02, -3.38], [1.18, 1.08, -3.38], [1.11, 1.04, -3.15]]},
-    {start: 19.75, end: 24.90, fov: 42,
-      positions: [[0.48, 1.10, 3.67], [-0.53, 1.31, 3.85], [-1.72, 1.76, 4.25]],
-      focus: [[-1.02, 1.01, 1.58], [-1.04, 1.26, 1.46], [-1.04, 1.18, 1.42]]},
-    {start: 24.90, end: 29.10, fov: 46,
-      positions: [[-1.60, 1.41, 4.33], [-0.88, 1.99, 5.25], [0.48, 2.49, 6.22]],
-      focus: [[-0.92, 1.02, 1.26], [-0.48, 0.99, 0.51], [-0.08, 0.91, -0.20]]},
-    {start: 29.10, end: duration, fov: 43,
-      positions: [[1.23, 1.51, 5.15], [0.36, 1.38, 4.48], [-0.58, 1.31, 3.93]],
-      focus: [[-0.51, 1.10, 0.59], [-0.52, 1.13, 0.62], [-0.52, 1.16, 0.62]]},
+    {start: 3.75, end: 7.18, fov: 43,
+      positions: [[1.30, 1.53, 4.59], [0.49, 1.67, 4.07], [-1.28, 1.45, 3.52]],
+      focus: [[-0.46, 1.10, 0.32], [-0.53, 1.19, 0.58], [-1.05, 1.15, 1.44]]},
+    {start: 7.18, end: 11.95, fov: 43,
+      positions: [[1.22, 2.31, 4.45], [0.84, 1.98, 3.95], [0.42, 1.77, 3.68]],
+      focus: [[-0.10, 1.03, -0.23], [-0.12, 1.11, -0.03], [-0.10, 1.21, 0.00]]},
+    {start: 11.95, end: 17.25, fov: 45,
+      positions: [[0.62, 1.63, 3.46], [-0.18, 1.52, 3.33], [-0.87, 1.63, 3.48]],
+      focus: [[-0.07, 1.23, 0.12], [-0.02, 1.26, 0.10], [0.02, 1.28, 0.09]]},
+    {start: 17.25, end: 25.13, fov: 44,
+      positions: [[-1.27, 1.67, 3.69], [-0.62, 1.55, 3.37], [0.34, 1.65, 3.20]],
+      focus: [[0.03, 1.26, 0.04], [-0.01, 1.24, 0.10], [-0.01, 1.25, 0.12]]},
+    {start: 25.13, end: duration, fov: 43,
+      positions: [[0.38, 1.73, 3.32], [0.93, 2.04, 4.01], [1.34, 2.18, 4.64]],
+      focus: [[-0.11, 1.04, 0.05], [-0.12, 1.01, -0.12], [-0.14, 1.17, -0.28]]},
   ];
   const rails = shots.map(shot => ({
     ...shot, positionRail: cameraRail(shot.positions), focusRail: cameraRail(shot.focus),
@@ -150,59 +171,36 @@ export function doaDiamDiam(duration: number): SceneController {
   const focus = new THREE.Vector3();
 
   return {scene, camera, update(t) {
-    // Three sets of steps: down the lane, to the quiet edge, and back.
-    const approach = Math.min(t * 0.93, 3.13);
-    const aside = clamp((t - 5.42) * 0.90, 0, 1.32);
-    const returnToLane = clamp((t - 25.70) * 0.91, 0, 0.99);
-    main.root.position.set(-0.38 - aside * 0.495 + returnToLane * 0.52, 0,
-      -2.82 + approach + aside * 0.869 - returnToLane * 0.854);
+    const insideMosque = t >= 7.18;
+    indoor.visible = insideMosque;
+    outside.visible = !insideMosque;
+    scene.background = insideMosque ? indoorBackground : outdoorBackground;
+    scene.fog = insideMosque ? indoorFog : outdoorFog;
 
-    const walkingIn = (1 - ease(3.09, 3.37, t));
-    const steppingAside = ease(5.42, 5.66, t) * (1 - ease(6.65, 6.89, t));
-    const leaving = ease(25.70, 25.94, t) * (1 - ease(26.55, 26.79, t));
-    const movement = Math.max(walkingIn, steppingAside, leaving);
-    walk(main, t < 5.42 ? approach : t < 25.70 ? aside : returnToLane, t, movement);
+    if (insideMosque) {
+      sitForPrayer(worshipper, t);
+    } else {
+      const approach = Math.min(t * 0.93, 3.13);
+      const aside = clamp((t - 5.42) * 0.90, 0, 1.32);
+      main.root.position.set(-0.38 - aside * 0.495, 0, -2.82 + approach + aside * 0.869);
+      const walkingIn = 1 - ease(3.09, 3.37, t);
+      const steppingAside = ease(5.42, 5.66, t) * (1 - ease(6.65, 6.89, t));
+      walk(main, t < 5.42 ? approach : aside, t, Math.max(walkingIn, steppingAside));
+      const glance = ease(2.20, 2.51, t) * (1 - ease(4.55, 4.93, t));
+      const quietTurn = ease(5.01, 5.54, t) * (1 - ease(6.72, 7.16, t));
+      main.root.rotation.y = 0.38 * glance - 0.52 * quietTurn;
+      main.headGroup.rotation.set(0.055 * glance, 0.42 * glance - 0.13 * quietTurn, 0);
 
-    const glance = ease(2.20, 2.51, t) * (1 - ease(4.55, 4.93, t));
-    const quietTurn = ease(5.01, 5.54, t) * (1 - ease(6.72, 7.16, t));
-    const turnBack = ease(24.95, 25.70, t) * (1 - ease(26.75, 27.50, t));
-    main.root.rotation.y = 0.38 * glance - 0.52 * quietTurn + 2.59 * turnBack;
-    main.headGroup.rotation.y = 0.42 * glance - 0.13 * quietTurn;
-    const firstPrayer = ease(11.74, 12.42, t) * (1 - ease(15.60, 16.25, t));
-    const examplePrayer = ease(19.80, 20.48, t) * (1 - ease(24.62, 25.23, t));
-    const prayer = Math.max(firstPrayer, examplePrayer);
-    const breath = Math.sin(t * 3.3) * 0.045;
-    const secondPhrase = ease(22.95, 23.24, t) * (1 - ease(23.72, 24.06, t));
-    main.leftShoulder.rotation.set(lerp(main.leftShoulder.rotation.x, -0.88 + breath, prayer), 0.23 * prayer, lerp(0.16, 0.24, prayer));
-    main.rightShoulder.rotation.set(lerp(main.rightShoulder.rotation.x, -0.91 + breath - 0.13 * secondPhrase, prayer), -0.23 * prayer, lerp(-0.16, -0.24, prayer));
-    main.leftElbow.rotation.x = lerp(main.leftElbow.rotation.x, -1.47 + breath, prayer);
-    main.rightElbow.rotation.x = lerp(main.rightElbow.rotation.x, -1.42 - breath, prayer);
-    main.headGroup.rotation.x = prayer * (0.17 + 0.09 * secondPhrase) + glance * 0.055;
-
-    friend.root.position.set(1.20, 0, -3.35);
-    friend.root.rotation.y = -0.30;
-    friend.setSit(t, 0.8);
-    const settles = ease(7.95, 8.46, t);
-    const lookDown = settles * (1 - ease(10.35, 11.08, t));
-    const rub = ease(8.48, 8.94, t) * (1 - ease(10.02, 10.48, t));
-    const braces = ease(17.03, 17.49, t) * (1 - ease(18.87, 19.57, t));
-    friend.bodyGroup.rotation.x = 0.06 + 0.20 * lookDown + 0.26 * braces;
-    friend.headGroup.rotation.set(0.06 + 0.28 * lookDown + 0.18 * braces, -0.19 * (1 - lookDown) + 0.20 * braces, -0.07 * rub);
-    friend.leftShoulder.rotation.set(-0.31 - 0.38 * lookDown - 0.16 * braces, 0.25, 0.12);
-    friend.leftElbow.rotation.x = -0.66 - 0.31 * lookDown;
-    friend.rightShoulder.rotation.set(-0.22 - 0.93 * rub - 0.12 * braces, -0.12 - 0.31 * rub, -0.14 - 0.15 * rub);
-    friend.rightElbow.rotation.x = -0.35 - (1.24 + 0.12 * Math.sin(t * 8)) * rub;
-
-    passersby.forEach(({person, scale, direction, x, speed}, index) => {
-      const distance = t * speed + index * 3.24;
-      const depth = euclideanModulo(distance, 25);
-      const z = direction === 1 ? -27 + depth : -2 - depth;
-      const benchClearance = direction === 1 ? 0.41 * (1 - ease(0.3, 1.55, Math.abs(z + 3.45))) : 0;
-      person.root.position.set(x - benchClearance + Math.sin(distance * 0.41) * 0.06, 0, z);
-      walk(person, distance / scale, t);
-      person.headGroup.rotation.y = Math.sin(t * 1.29 + index * 1.74) * 0.13;
-      person.root.visible = depth > 0.10 && depth < 24.9;
-    });
+      passersby.forEach(({person, scale, direction, x, speed}, index) => {
+        const distance = t * speed + index * 3.24;
+        const depth = euclideanModulo(distance, 25);
+        const z = direction === 1 ? -27 + depth : -2 - depth;
+        person.root.position.set(x + Math.sin(distance * 0.41) * 0.06, 0, z);
+        walk(person, distance / scale, t);
+        person.headGroup.rotation.y = Math.sin(t * 1.29 + index * 1.74) * 0.13;
+        person.root.visible = depth > 0.10 && depth < 24.9;
+      });
+    }
 
     const rail = rails.find(shot => t < shot.end) ?? rails[rails.length - 1];
     const progress = clamp((t - rail.start) / (rail.end - rail.start), 0, 1);
