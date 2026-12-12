@@ -37,14 +37,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/episode"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 120000 -md sha256 -pass env:EPISODE_RENDER_KEY \
             -in render-payload/sedekah.tar.gz.enc | tar -xz -C "$RUNNER_TEMP/episode"
-      - name: Siapkan dependensi dan font Arab
+      - name: Siapkan dependensi, font Arab, dan FFmpeg
         working-directory: ${{ runner.temp }}/episode
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
           npm run typecheck
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-noto-core
+          sudo apt-get install -y -qq fonts-noto-core ffmpeg
           npx remotion browser ensure
       - name: Render bagian gambar
         env:
@@ -89,6 +89,7 @@ jobs:
           EPISODE_RENDER_KEY: ${{ secrets.SEDEKAH_DAILY_IMAN_RENDER_KEY }}
         run: |
           set -euo pipefail
+          command -v ffprobe >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
           mkdir -p "$RUNNER_TEMP/episode" "$RUNNER_TEMP/export"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 120000 -md sha256 -pass env:EPISODE_RENDER_KEY \
             -in render-payload/sedekah.tar.gz.enc | tar -xz -C "$RUNNER_TEMP/episode"
