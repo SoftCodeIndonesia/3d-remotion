@@ -1,0 +1,4 @@
+{
+  "march": { "start": 8, "end": 101, "speed": 7.8, "distance": 2.7 },
+  "dig": { "start": 8, "end": 153, "workerPhases": [0, 0.32, 0.57] }
+}

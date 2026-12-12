@@ -1,0 +1,17 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "channelName": "",
+  "logoFile": null,
+  "chapters": [
+    {
+      "id": "DoaDiamDiam",
+      "scene": "doaDiamDiam",
+      "durationInFrames": 990,
+      "title": "Doakan Dia Diam-Diam",
+      "audioFile": "doa-diam-diam-gemini.wav",
+      "beats": []
+    }
+  ]
+}

@@ -1,169 +1,26 @@
-name: Render Chibi Full 3D Short (8-Chunk Parallel Remotion + FFmpeg Audio Mix)
+name: Render Doa Diam-Diam
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
-    inputs:
-      chunks:
-        description: 'Jumlah runner paralel (disarankan 8)'
-        required: true
-        default: '8'
-        type: choice
-        options:
-          - '4'
-          - '6'
-          - '8'
-          - '10'
-      output_name:
-        description: 'Nama file output MP4'
-        required: true
-        default: 'aamiin-bertemu-malaikat.mp4'
-        type: string
+  push:
+    branches: [main]
 
 jobs:
-  plan:
-    name: Plan Frame Chunks
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.calc.outputs.matrix }}
-      total_frames: ${{ steps.calc.outputs.total_frames }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Calculate frame ranges from src/timeline.js
-        id: calc
-        run: |
-          node --input-type=module -e '
-            import fs from "fs";
-            import { DURATION, FPS } from "./src/timeline.js";
-            const totalFrames = Math.ceil(DURATION * FPS);
-            const chunks = parseInt("${{ inputs.chunks || 8 }}", 10);
-            const perChunk = Math.ceil(totalFrames / chunks);
-            const list = [];
-            for (let i = 0; i < chunks; i++) {
-              const start = i * perChunk;
-              if (start >= totalFrames) break;
-              const end = Math.min(totalFrames - 1, (i + 1) * perChunk - 1);
-              list.push({ idx: String(i).padStart(2, "0"), start, end });
-            }
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(list)}\n`);
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `total_frames=${totalFrames}\n`);
-            console.log(`Total frames: ${totalFrames} across ${list.length} chunks`, list);
-          '
-
-  render-chunks:
-    name: Render Chunk ${{ matrix.chunk.idx }} (${{ matrix.chunk.start }}-${{ matrix.chunk.end }})
-    needs: plan
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        chunk: ${{ fromJson(needs.plan.outputs.matrix) }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Linux Chromium system libraries & Arabic fonts
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
-            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
-            libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 \
-            fonts-noto-core fonts-noto-color-emoji || \
-          sudo apt-get install -y --no-install-recommends \
-            libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
-            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
-            libxrandr2 libgbm1 libasound2 libpango-1.0-0 libcairo2 \
-            fonts-noto-core fonts-noto-color-emoji
-          sudo apt-get install -y --no-install-recommends fonts-hosny-amiri || true
-
-      - name: Ensure Remotion headless browser
-        run: npx remotion browser ensure
-
-      - name: Render frame slice with Remotion (WebGL SwANGLE)
-        run: |
-          mkdir -p out
-          npx remotion render src/remotion/index.jsx MainShort \
-            "out/chunk-${{ matrix.chunk.idx }}.mp4" \
-            --frames="${{ matrix.chunk.start }}-${{ matrix.chunk.end }}" \
-            --gl=swangle \
-            --concurrency=1 \
-            --timeout=240000 \
-            --muted
-
-      - name: Upload rendered chunk
-        uses: actions/upload-artifact@v4
-        with:
-          name: chunk-${{ matrix.chunk.idx }}
-          path: out/chunk-${{ matrix.chunk.idx }}.mp4
-          retention-days: 1
-
-  merge:
-    name: Merge Chunks & Mix Normalized VO + BGM + Celestial SFX (FFmpeg)
-    needs: render-chunks
+  render:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download all video chunks
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          pattern: chunk-*
-          path: chunks
-          merge-multiple: true
-
-      - name: Install FFmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-
-      - name: Concatenate video chunks and mix normalized VO + BGM + Celestial SFX
-        run: |
-          mkdir -p out
-          ls -lh chunks/
-          rm -f concat.txt
-          for f in $(ls -1 chunks/chunk-*.mp4 | sort); do
-            printf "file '%s'\n" "$PWD/$f" >> concat.txt
-          done
-          cat concat.txt
-          ffmpeg -y \
-            -f concat -safe 0 -i concat.txt \
-            -i public/voiceover.wav \
-            -i public/bgm.wav \
-            -i public/sfx_celestial.wav \
-            -filter_complex "\
-              [1:a]loudnorm=I=-14:TP=-1.5:LRA=11[vo]; \
-              [2:a]volume=0.20[bgm]; \
-              [3:a]volume=0.40[sfx]; \
-              [vo][bgm][sfx]amix=inputs=3:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]" \
-            -map 0:v:0 -map "[aout]" \
-            -c:v copy \
-            -c:a aac -b:a 192k \
-            -shortest \
-            -movflags +faststart \
-            "out/${{ inputs.output_name || 'aamiin-bertemu-malaikat.mp4' }}"
-          ls -lh "out/${{ inputs.output_name || 'aamiin-bertemu-malaikat.mp4' }}"
-
-      - name: Upload Final MP4 Artifact
-        uses: actions/upload-artifact@v4
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npx remotion browser ensure
+      - name: Render 9:16 video
+        run: npx remotion render src/index.ts StarterEpisode out/doa-diam-diam-9x16.mp4 --scale=0.75 --concurrency=1 --codec=h264 --gl=swangle
+      - uses: actions/upload-artifact@v4
         with:
-          name: final-video
-          path: out/${{ inputs.output_name || 'aamiin-bertemu-malaikat.mp4' }}
+          name: doa-diam-diam-9x16
+          path: out/doa-diam-diam-9x16.mp4
           retention-days: 14
