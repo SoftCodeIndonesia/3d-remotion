@@ -4,10 +4,47 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/doa-diam-diam-gemini.wav'
+      - 'package*.json'
+      - 'remotion.config.ts'
+      - '.github/workflows/render-short.yml'
+
+permissions:
+  contents: read
 
 jobs:
-  render:
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      chunks: ${{ steps.frames.outputs.chunks }}
+      total: ${{ steps.frames.outputs.total }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Divide the timeline into eight ranges
+        id: frames
+        run: |
+          node <<'JS'
+          const fs = require('node:fs');
+          const episode = require('./src/project/episode.json');
+          const total = episode.chapters.reduce((frames, chapter) => frames + chapter.durationInFrames, 0);
+          const chunks = Array.from({ length: 8 }, (_, index) => ({
+            index,
+            start: Math.floor(index * total / 8),
+            end: Math.floor((index + 1) * total / 8) - 1,
+          }));
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'total=' + total + '\nchunks=' + JSON.stringify(chunks) + '\n');
+          JS
+
+  render:
+    name: Render part ${{ matrix.chunk.index }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        chunk: ${{ fromJSON(needs.plan.outputs.chunks) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,12 +52,59 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npx remotion browser ensure
-      - name: Render 9:16 video
-        run: npx remotion render src/index.ts StarterEpisode out/doa-diam-diam-9x16.mp4 --scale=0.75 --concurrency=1 --codec=h264 --gl=swangle
+      - name: Render frames without audio
+        run: |
+          npx remotion render src/index.ts StarterEpisode \
+            "out/part-${{ matrix.chunk.index }}.mp4" \
+            --frames="${{ matrix.chunk.start }}-${{ matrix.chunk.end }}" \
+            --scale=0.75 --concurrency=1 --codec=h264 --gl=swangle --muted
       - uses: actions/upload-artifact@v4
         with:
-          name: doa-diam-diam-9x16
-          path: out/doa-diam-diam-9x16.mp4
+          name: part-${{ matrix.chunk.index }}
+          path: out/part-${{ matrix.chunk.index }}.mp4
+          retention-days: 1
+
+  assemble:
+    needs: [plan, render]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          merge-multiple: true
+          path: parts
+      - name: Join the video and add the original voiceover
+        env:
+          TOTAL_FRAMES: ${{ needs.plan.outputs.total }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          mkdir -p out
+          for chunk in {0..7}; do
+            test -s "parts/part-$chunk.mp4"
+            printf "file 'parts/part-%s.mp4'\n" "$chunk"
+          done > concat.txt
+          ffmpeg -hide_banner -y -f concat -safe 0 -i concat.txt \
+            -i public/doa-diam-diam-gemini.wav \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -ac 2 -b:a 192k \
+            -af apad -shortest -movflags +faststart out/doa-diam-diam-9x16-v2.mp4
+          ffprobe -v error -show_streams -show_format -of json out/doa-diam-diam-9x16-v2.mp4 > out/video-info.json
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const episode = require('./src/project/episode.json');
+          const info = require('./out/video-info.json');
+          const video = info.streams.find(stream => stream.codec_type === 'video');
+          const audio = info.streams.find(stream => stream.codec_type === 'audio');
+          assert.equal(video.width * 16, video.height * 9);
+          assert.equal(Number(video.nb_frames), Number(process.env.TOTAL_FRAMES));
+          assert.equal(video.r_frame_rate, episode.fps + '/1');
+          assert.equal(audio.channels, 2);
+          console.log(video.width + '×' + video.height + ', ' + video.nb_frames + ' frames, ' + info.format.duration + ' s');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doa-diam-diam-9x16-v2
+          path: out/doa-diam-diam-9x16-v2.mp4
           retention-days: 14
