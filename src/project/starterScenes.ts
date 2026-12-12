@@ -218,10 +218,10 @@ export function doaDiamDiam(duration: number): SceneController {
     const prayer = Math.max(firstPrayer, examplePrayer);
     const breath = Math.sin(t * 3.3) * 0.045;
     const secondPhrase = ease(22.95, 23.24, t) * (1 - ease(23.72, 24.06, t));
-    main.leftShoulder.rotation.set(lerp(main.leftShoulder.rotation.x, -0.62 + breath, prayer), 0.17 * prayer, lerp(0.16, 0.32, prayer));
-    main.rightShoulder.rotation.set(lerp(main.rightShoulder.rotation.x, -0.65 + breath - 0.13 * secondPhrase, prayer), -0.17 * prayer, lerp(-0.16, -0.31, prayer));
-    main.leftElbow.rotation.x = lerp(main.leftElbow.rotation.x, -1.13 + breath, prayer);
-    main.rightElbow.rotation.x = lerp(main.rightElbow.rotation.x, -1.12 - breath, prayer);
+    main.leftShoulder.rotation.set(lerp(main.leftShoulder.rotation.x, -0.88 + breath, prayer), 0.23 * prayer, lerp(0.16, 0.24, prayer));
+    main.rightShoulder.rotation.set(lerp(main.rightShoulder.rotation.x, -0.91 + breath - 0.13 * secondPhrase, prayer), -0.23 * prayer, lerp(-0.16, -0.24, prayer));
+    main.leftElbow.rotation.x = lerp(main.leftElbow.rotation.x, -1.47 + breath, prayer);
+    main.rightElbow.rotation.x = lerp(main.rightElbow.rotation.x, -1.42 - breath, prayer);
     main.headGroup.rotation.x = prayer * (0.17 + 0.09 * secondPhrase) + glance * 0.055;
     mainCloth?.(t, 0.14 + 0.48 * movement);
 
