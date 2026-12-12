@@ -1,19 +1,8 @@
 import * as THREE from "three";
-import { BeanCharacter } from "../three/BeanCharacter";
+import type { BeanCharacter } from "../three/BeanCharacter";
 import type { SceneController } from "../three/sharedHelpers";
-import { dressHijazActor } from "../three/HijazDress";
-
-const costumeColors = {
-  salman: ['#426f74', 0xb9a98e],
-  ivory: ['#c4b492', 0xb6a17f],
-  ochre: ['#a5754a', 0xb69670],
-  maroon: ['#86525a', 0xb6a18d],
-  violet: ['#776379', 0xc5a987],
-} as const;
-function stageCostume(person: BeanCharacter, role: keyof typeof costumeColors) {
-  const [dye, wrap] = costumeColors[role];
-  return dressHijazActor(person, 'cloth', dye, wrap, {cloak: wrap, cloakLength: 0.62, crownHeight: 0.34});
-}
+import { addPhone, makeResident } from './kampungCostumes';
+import { addKampungSet } from './kampungSet';
 
 const strideLength = 0.82;
 const stance = 0.58;
@@ -75,8 +64,8 @@ function cameraRail(points: Position[]) {
 
 export function doaDiamDiam(duration: number): SceneController {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x172b39);
-  scene.fog = new THREE.Fog(0x172b39, 15, 30);
+  scene.background = new THREE.Color(0x69959e);
+  scene.fog = new THREE.Fog(0x90aaab, 10, 25);
   const camera = new THREE.PerspectiveCamera(43, 9 / 16, 0.1, 80);
   scene.add(new THREE.HemisphereLight(0xcce9f3, 0x405044, 2.2));
   const key = new THREE.DirectionalLight(0xffd9a3, 3.0);
@@ -88,48 +77,10 @@ export function doaDiamDiam(duration: number): SceneController {
   rim.position.set(2, 3, -2);
   scene.add(rim);
 
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(80, 80),
-    new THREE.MeshStandardMaterial({color: 0x324a45, roughness: 1}),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
-  const path = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.8, 26),
-    new THREE.MeshStandardMaterial({color: 0xb9a88c, roughness: 1}),
-  );
-  path.rotation.x = -Math.PI / 2;
-  path.position.y = 0.012;
-  path.receiveShadow = true;
-  scene.add(path);
-
-  const wallMat = new THREE.MeshStandardMaterial({color: 0xd4b995, roughness: 0.94});
-  const roofMat = new THREE.MeshStandardMaterial({color: 0x6c7d70, roughness: 0.9});
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 5; i++) {
-      const house = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.2 + (i % 2) * 0.35, 2.5), wallMat);
-      house.position.set(side * (3.5 + (i % 2) * 0.35), 1.1, -i * 4.4 - 2);
-      house.castShadow = true;
-      house.receiveShadow = true;
-      scene.add(house);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.05, 0.18, 2.75), roofMat);
-      roof.position.set(house.position.x, house.position.y + 1.18, house.position.z);
-      roof.castShadow = true;
-      scene.add(roof);
-      const treeTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.8), new THREE.MeshStandardMaterial({color: 0x76573d}));
-      treeTrunk.position.set(side * 2.25, 0.9, -i * 4.4 - 0.8);
-      scene.add(treeTrunk);
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.78, 1), new THREE.MeshStandardMaterial({color: i % 2 ? 0x3e8063 : 0x528864, roughness: 1}));
-      crown.position.set(treeTrunk.position.x, 2.15, treeTrunk.position.z);
-      scene.add(crown);
-    }
-  }
-
-  const main = new BeanCharacter({armor: 'peasantBrown', headgear: 'none', expression: 'neutral'});
-  const friend = new BeanCharacter({armor: 'peasantBrown', headgear: 'none', expression: 'worried'});
-  const mainCloth = stageCostume(main, 'salman');
-  const friendCloth = stageCostume(friend, 'ivory');
+  addKampungSet(scene);
+  const main = makeResident({shirt: 0x34726b, trousers: 0x303e49, skin: 0xb87f55, style: 'koko'});
+  const friend = makeResident({shirt: 0xae654d, trousers: 0x424d5f, skin: 0xa26846, style: 'tee'}, true);
+  addPhone(friend);
   scene.add(main.root, friend.root);
   const bench = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({color: 0x80553b, roughness: 0.87});
@@ -149,8 +100,12 @@ export function doaDiamDiam(duration: number): SceneController {
   scene.add(bench);
 
   const passersby = Array.from({length: 8}, (_, index) => {
-    const person = new BeanCharacter({armor: 'peasantBrown', headgear: 'none', castShadow: false});
-    const cloth = stageCostume(person, (['ochre', 'maroon', 'violet', 'ivory'] as const)[index % 4]);
+    const person = makeResident({
+      shirt: [0xb1995e, 0x698d99, 0x877b98, 0x66754e][index % 4],
+      trousers: [0x504f52, 0x35484e, 0x675e51][index % 3],
+      skin: [0xac7654, 0xc19067, 0x915d46][index % 3],
+      style: (['polo', 'tee', 'workshirt'] as const)[index % 3],
+    }, false, false);
     const scale = 0.77 + (index % 4) * 0.035;
     const direction = index % 2 === 0 ? 1 : -1;
     const x = direction * (0.77 + (index % 3) * 0.25);
@@ -158,7 +113,7 @@ export function doaDiamDiam(duration: number): SceneController {
     person.root.scale.setScalar(scale);
     person.root.rotation.y = direction === 1 ? 0 : Math.PI;
     scene.add(person.root);
-    return {person, cloth, scale, direction, x, speed};
+    return {person, scale, direction, x, speed};
   });
 
   // The cuts follow the narration. Within each shot, both the camera
@@ -223,7 +178,6 @@ export function doaDiamDiam(duration: number): SceneController {
     main.leftElbow.rotation.x = lerp(main.leftElbow.rotation.x, -1.47 + breath, prayer);
     main.rightElbow.rotation.x = lerp(main.rightElbow.rotation.x, -1.42 - breath, prayer);
     main.headGroup.rotation.x = prayer * (0.17 + 0.09 * secondPhrase) + glance * 0.055;
-    mainCloth?.(t, 0.14 + 0.48 * movement);
 
     friend.root.position.set(1.20, 0, -3.35);
     friend.root.rotation.y = -0.30;
@@ -234,12 +188,12 @@ export function doaDiamDiam(duration: number): SceneController {
     const braces = ease(17.03, 17.49, t) * (1 - ease(18.87, 19.57, t));
     friend.bodyGroup.rotation.x = 0.06 + 0.20 * lookDown + 0.26 * braces;
     friend.headGroup.rotation.set(0.06 + 0.28 * lookDown + 0.18 * braces, -0.19 * (1 - lookDown) + 0.20 * braces, -0.07 * rub);
-    friend.leftShoulder.rotation.x -= 0.17 * braces;
+    friend.leftShoulder.rotation.set(-0.31 - 0.38 * lookDown - 0.16 * braces, 0.25, 0.12);
+    friend.leftElbow.rotation.x = -0.66 - 0.31 * lookDown;
     friend.rightShoulder.rotation.set(-0.22 - 0.93 * rub - 0.12 * braces, -0.12 - 0.31 * rub, -0.14 - 0.15 * rub);
     friend.rightElbow.rotation.x = -0.35 - (1.24 + 0.12 * Math.sin(t * 8)) * rub;
-    friendCloth?.(t + 0.4, 0.15);
 
-    passersby.forEach(({person, cloth, scale, direction, x, speed}, index) => {
+    passersby.forEach(({person, scale, direction, x, speed}, index) => {
       const distance = t * speed + index * 3.24;
       const depth = euclideanModulo(distance, 25);
       const z = direction === 1 ? -27 + depth : -2 - depth;
@@ -248,7 +202,6 @@ export function doaDiamDiam(duration: number): SceneController {
       walk(person, distance / scale, t);
       person.headGroup.rotation.y = Math.sin(t * 1.29 + index * 1.74) * 0.13;
       person.root.visible = depth > 0.10 && depth < 24.9;
-      cloth?.(t + index, 0.48);
     });
 
     const rail = rails.find(shot => t < shot.end) ?? rails[rails.length - 1];

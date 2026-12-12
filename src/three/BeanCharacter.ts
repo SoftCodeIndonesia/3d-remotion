@@ -28,6 +28,7 @@ export interface BeanCharacterOptions {
   expression?: FaceExpression;
   withBucket?: boolean;
   castShadow?: boolean;
+  skinColor?: THREE.ColorRepresentation;
 }
 
 /**
@@ -83,7 +84,7 @@ export class BeanCharacter {
 
     const headGeo = new THREE.SphereGeometry(0.32, 32, 24);
     const headMat = new THREE.MeshToonMaterial({
-      color: 0xfaf7f2,
+      color: opts.skinColor ?? 0xfaf7f2,
       gradientMap: grad,
     });
     const headMesh = new THREE.Mesh(headGeo, headMat);
